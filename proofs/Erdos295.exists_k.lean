@@ -1,85 +1,64 @@
 import FormalConjectures.ErdosProblems.«295»
 
-/-! Start with the first crossing of 1 by a shifted harmonic sum, then use
-finite numerator descent for the remaining rational, including the zero case.
-Original formalization by @eitanteperman (#343); previous shortening by
-@jacklarmer. SPDX-License-Identifier: Apache-2.0. -/
+/-! `P K x`: `x` is a sum of distinct unit fractions with denominators above `K`. Greedy descent on the
+numerator gives `P K (a / b)` when `a * K < b`. If `P (N + 1) 1` failed, this would never apply while
+subtracting `1 / (N + 2)`, `1 / (N + 3)`, … from `1`, so the harmonic series would converge.
+Builds on the greedy descent of the earlier proofs by @eitanteperman and @jacklarmer. -/
 
-open Finset Filter
+open Finset
 
-private theorem egypt (a : ℕ) : ∀ b K : ℕ, 0 < K → a * K < b →
-    ∃ S : Finset ℕ, (∀ s ∈ S, K < s) ∧ ∑ s ∈ S, (1 / s : ℚ) = a / b := by
-  induction a using Nat.strong_induction_on with
-  | _ a ih =>
-    intro b K hK hab
-    by_cases ha : a = 0
-    · exact ⟨∅, by simp [ha]⟩
-    have hmod := Nat.div_add_mod (b + a - 1) a
-    have hrem := Nat.mod_lt (b + a - 1) (by omega : 0 < a)
-    have hab' := Nat.le_mul_of_pos_right a hK
-    set d := (b + a - 1) / a
-    have hKd : K < d := by
-      by_contra! h
-      have := Nat.mul_le_mul_left a h
-      omega
-    obtain ⟨S, hS, hs⟩ := ih (a * d - b) (by omega) (b * d) d (by omega)
-      (Nat.mul_lt_mul_of_pos_right (by omega) (by omega))
-    refine ⟨insert d S, ?_, ?_⟩
-    · simp only [mem_insert, forall_eq_or_imp]; exact ⟨hKd, fun s h => hKd.trans (hS s h)⟩
-    · rw [sum_insert fun h => lt_irrefl d (hS d h), hs, Nat.cast_sub (by omega)]
-      have hb : (b : ℚ) ≠ 0 := by exact_mod_cast (show b ≠ 0 by omega)
-      have hd : (d : ℚ) ≠ 0 := by exact_mod_cast (show d ≠ 0 by omega)
-      push_cast
-      field_simp; ring
+def P (K : ℕ) (x : ℝ) := ∃ S : Finset ℕ, (∀ s ∈ S, K < s) ∧ ∑ s ∈ S, (1 / s : ℝ) = x
 
-private theorem egypt_unit (N : ℕ) (hN : 2 ≤ N) :
-    ∃ S : Finset ℕ, (∀ n ∈ S, N ≤ n) ∧ ∑ n ∈ S, (1 / n : ℚ) = 1 := by
-  classical
-  let p (m : ℕ) : ℚ := ∑ i ∈ range m, 1 / ((i + N : ℕ) : ℚ)
-  have ht : Tendsto (fun m => ∑ i ∈ range m, (1 / ((i + N : ℕ) : ℝ))) atTop atTop :=
-    (not_summable_iff_tendsto_nat_atTop_of_nonneg (fun _ => by positivity)).1
-      (fun h => Real.not_summable_one_div_natCast ((summable_nat_add_iff N).1 h))
-  obtain ⟨m, hm⟩ := (tendsto_atTop.1 (ht.comp (tendsto_add_atTop_nat 1)) 1).exists
-  have h : ∃ k, 1 ≤ p (k + 1) := ⟨m, by
-    apply (Rat.cast_le (K := ℝ)).1
-    simpa [p, Function.comp_def, Rat.cast_sum] using hm⟩
-  have hs := Nat.find_spec h
-  set k := Nat.find h
-  have hk : p k < 1 := by
-    by_cases h0 : k = 0
-    · simp [p, h0]
-    have hmin := Nat.find_min h (show k - 1 < k by omega)
-    change ¬ 1 ≤ p (k - 1 + 1) at hmin
-    rwa [show k - 1 + 1 = k by omega, not_le] at hmin
-  have hstep : p (k + 1) = p k + 1 / ((k + N : ℕ) : ℚ) := sum_range_succ _ _
-  let r := 1 - p k
-  have hnum : 0 < r.num := Rat.num_pos.2 (sub_pos.2 hk)
-  obtain ⟨a, ha⟩ := Int.eq_ofNat_of_zero_le hnum.le
-  have hr : r = (a : ℚ) / r.den := by simpa [r, ha] using (Rat.num_div_den r).symm
-  have hb : (0 : ℚ) < r.den := by exact_mod_cast r.den_pos
-  have hle : a * (k + N) ≤ r.den := by
-    have hh : r ≤ 1 / ((k + N : ℕ) : ℚ) := by dsimp [r]; linarith
-    rw [hr, div_le_div_iff₀ hb (by positivity), one_mul] at hh
-    exact_mod_cast hh
-  obtain ⟨S, hS, hsum⟩ := egypt a r.den (k + N - 1) (by omega) (by
-    have := r.den_pos
-    rw [Nat.mul_sub_one]
-    omega)
-  refine ⟨Ico N (k + N) ∪ S, ?_, ?_⟩
-  · intro n hn
-    rcases mem_union.1 hn with hn | hn
-    · exact (mem_Ico.1 hn).1
-    · have := hS n hn; omega
-  · rw [sum_union (disjoint_left.2 fun n hn hn' => by
-      have := (mem_Ico.1 hn).2; have := hS n hn'; omega), hsum, ← hr, sum_Ico_eq_sum_range]
-    simp [p, r, add_comm]
+lemma I {K d x} (h : K < d) : P d (x - 1 / d) → P K x := fun ⟨S, k, e⟩ =>
+  ⟨insert d S, by simpa [h] using fun s j => h.trans (k s j), by
+    rw [sum_insert fun j => (k d j).false, e]; ring⟩
+
+lemma E (a : ℕ) : ∀ b K : ℕ, 0 < K → a * K < b → P K (a / b) := by
+  induction a using Nat.strong_induction_on with | _ a i => ?_
+  intro b K k h
+  rcases a.eq_zero_or_pos with rfl | z
+  · exact ⟨∅, by simp⟩
+  have u := Nat.div_add_mod (b + a - 1) a
+  have v := Nat.mod_lt (b + a - 1) z
+  have w := Nat.le_mul_of_pos_right a k
+  set d := (b + a - 1) / a
+  have q : K < d := by
+    by_contra! j
+    have := Nat.mul_le_mul_left a j
+    omega
+  have hb : (b : ℝ) ≠ 0 := by norm_cast; omega
+  have hd : (d : ℝ) ≠ 0 := by norm_cast; omega
+  refine I q ?_
+  convert i (a * d - b) (by omega) (b * d) d (by omega) (Nat.mul_lt_mul_of_pos_right (by omega) (by omega))
+  rw [Nat.cast_sub (by omega)]
+  push_cast
+  field_simp
 
 theorem OMA.solution : type_of% @Erdos295.exists_k := by
   intro N
-  obtain ⟨S, hS, hsum⟩ := egypt_unit (max N 2) (le_max_right _ _)
-  let e := S.orderIsoOfFin rfl
-  refine ⟨S.card, fun i => e i, fun i => (le_max_left _ _).trans (hS _ (e i).2), e.strictMono, ?_⟩
-  have hreal : ∑ s ∈ S, (1 / s : ℝ) = 1 := by simpa using congrArg (Rat.cast : ℚ → ℝ) hsum
-  refine Eq.trans ?_ hreal
-  rw [← sum_coe_sort S]
-  exact Fintype.sum_equiv e.toEquiv _ _ fun _ => rfl
+  obtain ⟨S, k, e⟩ : P (N + 1) 1 := by
+    by_contra h
+    have H m : ∃ a b : ℕ, 0 < b ∧ 1 - ∑ i ∈ range m, 1 / ((i + (N + 2) : ℕ) : ℝ) = a / b ∧
+        ¬ P (m + (N + 1)) (a / b) := by
+      induction m with
+      | zero => exact ⟨1, 1, by simpa using h⟩
+      | succ m i =>
+        obtain ⟨a, b, p, e, n⟩ := i
+        have := not_lt.1 (mt (E a b _ (by omega)) n)
+        have t : ((a * (m + (N + 2)) - b : ℕ) : ℝ) / (b * (m + (N + 2)) : ℕ) =
+            a / b - 1 / (m + (N + 2) : ℕ) := by
+          rw [Nat.cast_sub (by nlinarith)]
+          push_cast
+          field_simp
+        refine ⟨a * (m + (N + 2)) - b, b * (m + (N + 2)), by positivity, by rw [t, sum_range_succ, ← e]; ring, ?_⟩
+        rw [t, add_right_comm]
+        exact mt (I (by omega)) n
+    refine Real.not_summable_one_div_natCast ((summable_nat_add_iff (N + 2)).1
+      (summable_of_sum_range_le (c := 1) (fun _ => by positivity) fun m => ?_))
+    obtain ⟨a, b, -, e, -⟩ := H m
+    have : (0 : ℝ) ≤ a / b := by positivity
+    linarith
+  let f := S.orderIsoOfFin rfl
+  exact ⟨S.card, fun i => f i, fun i => (Nat.le_succ N).trans (k _ (f i).2).le, f.strictMono,
+    (Fintype.sum_equiv f.toEquiv _ (fun s => (1 / (s : ℕ) : ℝ)) fun _ => rfl).trans
+      ((sum_coe_sort S fun s => (1 / s : ℝ)).trans e)⟩
