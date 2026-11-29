@@ -1,69 +1,56 @@
 import FormalConjectures.ErdosProblems.«942»
 
-open Nat Finset in
+/-!
+Every natural number $n$ for which the point with all coordinates $1$ of the compact torus
+$\prod_p \mathbb{R} / p^{3/2}\mathbb{Z}$ ($p$ over the primes) has $n$-th multiple close to $0$ lies
+within distance $1$ of a multiple $z_p p^{3/2}$ for each $p$ in a chosen set of $2k$ primes. Zero is a
+cluster point of the multiples of any element of a compact group
+(`mapClusterPt_zero_atTop_nsmul`), so there are arbitrarily large such $n = m + 1$. Hence the
+$2k$ distinct powerful numbers $p (p z_p)^2 = p^3 z_p^2$ lie strictly between $m^2$ and $(m + 2)^2$,
+so $h(m) + h(m + 1) \ge 2k$ and one of $h(m)$, $h(m + 1)$ is at least $k$.
+
+Reused from the incumbent proof: the overall strategy (near-coincidences within $1$ of $n$ of
+multiples of $p^{3/2}$ for $2k$ primes, giving powerful numbers $p^3 z_p^2$ in two consecutive
+intervals, the bound $2k \le h(m) + h(m + 1)$ and the conclusion from it), the reduction of `limsup = ⊤`
+through `ENat.eq_top_iff_forall_ge`, the count by `card_union_le` and `card_le_card_of_injOn`, the
+proof of powerfulness through `Prime.dvd_of_dvd_pow` and `pow_dvd_pow_of_dvd`, and distinctness by
+the parity of the $p$-adic factorization exponent. New here: the incumbent's explicit pigeonhole on
+fractional parts, its scale $Q$, its floors and its enumeration of primes by `nth` are replaced by
+recurrence in the compact group and the norm formula on `AddCircle`.
+-/
+
+open Nat Filter Erdos942.erdos_942 in
 theorem OMA.solution : type_of% @Erdos942.erdos_942.variants.limsup := by
-  rw [Filter.limsup_eq_iInf_iSup_of_nat]
-  refine iInf_eq_top.mpr fun N => ENat.eq_top_iff_forall_ge.mpr fun k => ?_
-  set K := 2 * k
-  let p := nth Nat.Prime
-  have hp n : (p n).Prime := prime_nth_prime n
-  have hsm : StrictMono p := nth_strictMono infinite_setOfPred_prime
-  set Q := p K ^ 3
-  have hQ : (0 : ℝ) < Q := by have := (hp K).pos; positivity
-  let c (i : Fin K) := Real.sqrt ((p i : ℝ) ^ 3)
-  have hc i : 0 < c i := Real.sqrt_pos.mpr (by have := (hp i).pos; positivity)
-  let g (j : ℕ) (i : Fin K) := (j : ℝ) * (N + 1 : ℕ) * (c i)⁻¹
-  obtain ⟨a, b, hab, hf⟩ := Fintype.exists_ne_map_eq_of_card_lt
-    (fun (j : Fin (Q ^ K + 1)) (i : Fin K) => Fin.mk ⌊Int.fract (g j i) * Q⌋₊
-      ((floor_lt (by positivity)).mpr (mul_lt_of_lt_one_left hQ (Int.fract_lt_one _))))
-    (by simp)
-  wlog hlt : a.1 < b.1 generalizing a b
-  · exact this b a hab.symm hf.symm (by omega)
-  set n := (b.1 - a.1) * (N + 1)
-  have hNn : N + 1 ≤ n := Nat.le_mul_of_pos_left _ (by omega)
-  set m := n - 1
-  let z (i : Fin K) : ℤ := ⌊g b i⌋ - ⌊g a i⌋
-  have hbd i : (m : ℝ) < z i * c i ∧ (z i : ℝ) * c i < m + 2 := by
-    set x := Int.fract (g b i)
-    set y := Int.fract (g a i)
-    have hi : (⌊y * Q⌋₊ : ℝ) = ⌊x * Q⌋₊ := congrArg (Nat.cast ∘ Fin.val) (congrFun hf i)
-    have habs : |x - y| * Q < 1 := by
-      rw [← abs_of_pos hQ, ← abs_mul, sub_mul, abs_lt]
-      constructor <;> linarith [floor_le (a := x * Q) (by positivity), lt_floor_add_one (x * Q),
-        floor_le (a := y * Q) (by positivity), lt_floor_add_one (y * Q)]
-    have hcQ : c i ≤ Q := (Real.sqrt_le_left hQ.le).mpr <| by
-      norm_cast; exact (pow_le_pow_left' (hsm i.2).le 3).trans (le_self_pow two_ne_zero Q)
-    have hmn : (m : ℝ) + 1 = n := by exact_mod_cast Nat.sub_add_cancel (by omega : 1 ≤ n)
-    suffices |(n : ℝ) - z i * c i| < 1 by rw [abs_lt] at this; constructor <;> linarith
-    rw [show (n : ℝ) - z i * c i = (x - y) * c i by
-      simp only [n, z, x, y, g, Int.fract, Nat.cast_mul, Nat.cast_sub hlt.le, Int.cast_sub]
-      field_simp [(hc i).ne']; ring, abs_mul, abs_of_pos (hc i)]
-    nlinarith [abs_nonneg (x - y)]
-  set h := Erdos942.erdos_942.h
-  have hsum : K ≤ h m + h (m + 1) := by
-    dsimp [h, Erdos942.erdos_942.h]
-    refine le_trans ?_ (card_union_le _ _)
-    rw [← filter_union, Ico_union_Ico_eq_Ico (by gcongr; omega) (by gcongr; omega),
-      ← Fintype.card_fin K, ← Finset.card_univ]
-    apply card_le_card_of_injOn (fun (i : Fin K) => p i ^ 3 * (z i).natAbs ^ 2)
-    · intro i _
-      have ⟨hlo, hhi⟩ := hbd i
-      have hsq : ((z i : ℝ) * c i) ^ 2 = (p i : ℝ) ^ 3 * |(z i : ℝ)| ^ 2 := by
-        rw [mul_pow, Real.sq_sqrt (by positivity), sq_abs, mul_comm]
-      simp; refine ⟨⟨by rify; nlinarith, by rify; nlinarith⟩, fun q hq => ?_⟩
-      obtain ⟨hqp, hqd, -⟩ := mem_primeFactors.mp hq
-      rcases hqp.dvd_mul.mp hqd with h | h <;> have h2 := pow_dvd_pow_of_dvd (hqp.dvd_of_dvd_pow h) 2
-      · exact (h2.trans (pow_dvd_pow _ (by omega))).mul_right _
-      · exact h2.mul_left _
-    · intro i _ j _ hij
-      by_contra hne
-      have hne0 l : (z l).natAbs ≠ 0 := fun h0 =>
-        absurd (hbd l).1 (by simp [Int.natAbs_eq_zero.mp h0])
-      have h1 := congrArg (·.factorization (p i)) hij
-      simp [Nat.factorization_mul, (hp i).ne_zero, (hp j).ne_zero, hne0 i, hne0 j,
-        (hp i).factorization_pow, (hp j).factorization_pow,
-        (hsm.injective.ne (Fin.val_ne_of_ne hne)).symm] at h1
-      omega
-  by_cases hk : k ≤ h m
-  · exact le_iSup₂_of_le m (by omega) (Nat.cast_le.mpr hk)
-  · exact le_iSup₂_of_le (m + 1) (by omega) (Nat.cast_le.mpr (by omega))
+  refine ENat.eq_top_iff_forall_ge.2 fun k => le_limsup_of_frequently_le' fun e => ?_
+  have ⟨N, e⟩ := eventually_atTop.1 e
+  have ⟨t, c⟩ := Infinite.exists_subset_card_eq Primes (2 * k)
+  have _ (p : Primes) : Fact ((0 : ℝ) < p * √p) := ⟨by have := p.2.pos; positivity⟩
+  have ⟨m + 1, l, b⟩ := ((mapClusterPt_zero_atTop_nsmul fun p : Primes =>
+    ((1 : ℝ) : AddCircle (p * √p))).frequently <| t.eventually_all.2 fun p _ =>
+      ((continuous_apply p).norm.tendsto 0).eventually_lt_const
+        (by simp : _ < (1 : ℝ))).forall_exists_of_atTop (N + 1)
+  have B p (i : p ∈ t) : ∃ z : ℕ, m ^ 2 < p * (p * z) ^ 2 ∧ p * (p * z) ^ 2 < (m + 2) ^ 2 := by
+    have := b p i
+    simp only [Pi.smul_apply, ← AddCircle.coe_nsmul, AddCircle.norm_eq, abs_lt, nsmul_one,
+      cast_succ] at this
+    generalize round (_ : ℝ) = z at this
+    use z.natAbs
+    rify
+    rw [show (p * (p * |(z : ℝ)|) ^ 2 : ℝ) = (z * (p * √p)) ^ 2 by simp [mul_pow]; ring]
+    constructor <;> gcongr <;> linarith
+  choose! z B using B
+  have : 2 * k ≤ h m + h (m + 1) := by
+    refine c ▸ (Finset.card_le_card_of_injOn (fun p => p * (p * z p) ^ 2) (fun p i => ?_)
+      fun p i q j w => ?_).trans (Finset.card_union_le _ _)
+    · have : Powerful (p * (p * z p) ^ 2) := fun q h =>
+        have ⟨h, d, _⟩ := mem_primeFactors.1 h
+        (pow_dvd_pow_of_dvd (h.dvd_of_dvd_pow (n := 3) (d.trans ⟨z p, by ring⟩)) 2).mul_left _
+      simp
+      grind
+    · have v p (i : p ∈ t) : z p ≠ 0 := fun o => by simpa [o] using (B p i).1
+      have := congr(($w).factorization p)
+      simp [Nat.factorization_mul, p.2.ne_zero, q.2.ne_zero, v p i, v q j, p.2.factorization,
+        q.2.factorization, Finsupp.single_apply] at this
+      exact Subtype.ext (by grind)
+  simp at e
+  grind
