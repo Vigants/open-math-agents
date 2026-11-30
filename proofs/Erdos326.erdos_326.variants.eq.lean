@@ -1,137 +1,84 @@
 import FormalConjectures.ErdosProblems.«326»
 
-/-! Cassels's additive basis of order 2 with a_n / n^2 → (1/54)^2. -/
+/-! A Cassels-type thin additive basis of order 2 with `a n / n ^ 2 → 1 / 900`.
+
+Reused from the incumbent proof: a Cassels-type basis made of multiples of `2 ^ k` and `2 ^ k + 1`
+at dyadic scales; the bound on the number of grid elements in each block between consecutive
+squares; padding every block to a constant number of elements with `exists_subsuperset_card_eq` and
+enumerating it by `orderEmbOfFin`; the definition of `a n` through `n / C`, `n % C`; strict
+monotonicity within and across blocks; locating a grid element by `Nat.sqrt`; the representation
+of `n` by a multiple of `d + 1` in the residue class of `n` mod `d`; `isAddBasisOfOrder_two_iff`;
+and the squeeze for the limit.
+
+New here: the blocks are `[900 m², 900 (m+1)²)`, long enough for 900 elements already at `m = 0`,
+so there is no initial cutoff. The grid scale is attached to the block (`g m`), and the grid of
+a block is an explicit image of a product of size at most `300 * 3`, so no injectivity argument is
+needed. The multiple of `2 * g + 1` is taken one scale below that of `n`, and the other summand
+is located using only monotonicity of `g` under divisibility. The limit is computed by one
+lemma for both sides, from `tendsto_nat_floor_mul_div_atTop`. -/
 
 open Filter Finset Nat
-open scoped Topology
 
 theorem OMA.solution : type_of% @Erdos326.erdos_326.variants.eq := by
-  classical
-  let grid (n : ℕ) : Prop := n < 4 ∨ ∃ k : ℕ, (2 ^ k) ^ 2 ≤ n ∧ n ≤ 16 * (2 ^ k) ^ 2 ∧ (2 ^ k ∣ n ∨ 2 ^ k + 1 ∣ n)
-  have hv (n : ℕ) : ∃ a b, grid a ∧ grid b ∧ a + b = n := by
-    by_cases h : n < 4
-    · exact ⟨0, n, Or.inl (by decide), Or.inl h, by omega⟩
-    let k := Nat.log 4 (n / 4); let d := 2 ^ k
-    have hp : 0 < d := by positivity
-    have hd : 4 ^ k = d ^ 2 := by dsimp [d]; rw [← pow_mul, mul_comm k 2, pow_mul]; rfl
-    have hl0 : d ^ 2 ≤ n / 4 := hd ▸ pow_log_le_self 4 (by omega)
-    have hh0 : n / 4 < d ^ 2 * 4 := by
-      have := lt_pow_succ_log_self (by decide : 1 < 4) (n / 4)
-      rwa [pow_succ, hd] at this
-    let r := n % d; have hr : r < d := mod_lt _ hp
-    let b := (d + r) * (d + 1)
-    have hb : b ≤ 3 * d ^ 2 := by
-      dsimp [b]; nlinarith [Nat.mul_le_mul_right (d + 1) (by omega : r + 1 ≤ d), Nat.mul_self_le_mul_self hp]
-    have hb' : d ^ 2 ≤ b := by dsimp [b]; nlinarith
-    have hmd0 : b % d = r := by
-      rw [show b = r + (d + r + 1) * d by dsimp [b]; ring, add_mul_mod_self_right, mod_eq_of_lt hr]
-    exact ⟨n - b, b, Or.inr ⟨k, by dsimp [d] at *; omega, by dsimp [d] at *; omega,
-      Or.inl ((modEq_iff_dvd' (by omega)).1 hmd0)⟩, Or.inr ⟨k, hb', by dsimp [d] at *; omega, Or.inr (dvd_mul_left _ _)⟩, by omega⟩
-  have hn (m : ℕ) (hm : 54 ≤ m) : ∃ e : Fin 54 ↪o ℕ,
-      (∀ i, e i ∈ Ico (m ^ 2) ((m + 1) ^ 2)) ∧
-      ∀ n ∈ Ico (m ^ 2) ((m + 1) ^ 2), grid n → n ∈ Set.range e := by
-    let T := Ico (m ^ 2) ((m + 1) ^ 2); let S := T.filter grid
-    have hs : S.card ≤ 54 := by
-      have hr (n : S) : ∃ (k : ℕ) (t : Fin 2) (q : ℕ), 2 ^ k ≤ m ∧ m ≤ 4 * 2 ^ k ∧ q * (2 ^ k + t.1) = n.1 := by
-        obtain ⟨hnT, hg⟩ := mem_filter.1 n.2
-        obtain ⟨hn, hn'⟩ := mem_Ico.1 hnT
-        rcases hg with h | ⟨k, h1, h2, hd⟩
-        · nlinarith
-        · have hk : 2 ^ k ≤ m := by_contra fun hh => by
-            nlinarith [Nat.pow_le_pow_left (show m + 1 ≤ 2 ^ k by omega) 2]
-          have hk' : m ≤ 4 * 2 ^ k := (Nat.pow_le_pow_iff_left two_ne_zero).1
-            (calc m ^ 2 ≤ n.1 := hn
-              _ ≤ 16 * (2 ^ k) ^ 2 := h2
-              _ = (4 * 2 ^ k) ^ 2 := by ring)
-          rcases hd with ⟨q, hq⟩ | ⟨q, hq⟩
-          · exact ⟨k, 0, q, hk, hk', by simpa [mul_comm] using hq.symm⟩
-          · exact ⟨k, 1, q, hk, hk', by simpa [mul_comm] using hq.symm⟩
-      choose k t q hk hk' he using hr
-      let enc (n : S) : Fin 3 × Fin 2 × Fin 9 :=
-        (⟨k n % 3, mod_lt _ (by decide)⟩, t n, ⟨q n % 9, mod_lt _ (by decide)⟩)
-      have inj : Function.Injective enc := fun a b eq => by
-        have ek : k a % 3 = k b % 3 := congrArg (fun z : Fin 3 × Fin 2 × Fin 9 => z.1.1) eq
-        have et : t a = t b := congrArg (fun z : Fin 3 × Fin 2 × Fin 9 => z.2.1) eq
-        have eq : q a % 9 = q b % 9 := congrArg (fun z : Fin 3 × Fin 2 × Fin 9 => z.2.2.1) eq
-        have hke : k a = k b := by_contra fun hn => by
-          have hl : ∀ {i j : ℕ}, 2 ^ j ≤ m → m ≤ 4 * 2 ^ i → i + 3 ≤ j → False := fun {i j} hj hi hij => by
-            have := Nat.pow_le_pow_right two_pos hij
-            rw [pow_add] at this
-            have : 0 < 2 ^ i := by positivity
-            omega
-          rcases lt_or_gt_of_ne hn with h | h
-          · exact hl (hk b) (hk' a) (by omega)
-          · exact hl (hk a) (hk' b) (by omega)
-        have ha := he a; rw [hke, et] at ha; have hb := he b
-        obtain ⟨ha1, ha2⟩ := mem_Ico.1 (mem_filter.1 a.2).1
-        obtain ⟨hb1, hb2⟩ := mem_Ico.1 (mem_filter.1 b.2).1
-        rw [← ha] at ha1 ha2; rw [← hb] at hb1 hb2
-        have eqQ : q a = q b := by_contra fun hn => by
-          have hd0 : 0 < 2 ^ k b + (t b).1 := by positivity
-          have hm4 : m ≤ 4 * (2 ^ k b + (t b).1) := by have := hk' b; omega
-          have hl : ∀ {i j : ℕ}, m ^ 2 ≤ i * (2 ^ k b + (t b).1) → j * (2 ^ k b + (t b).1) < (m + 1) ^ 2 →
-              i + 9 ≤ j → False := fun hi hj hij => by have := Nat.mul_le_mul_right (2 ^ k b + (t b).1) hij; nlinarith
-          rcases lt_or_gt_of_ne hn with h | h
-          · exact hl ha1 hb2 (by omega)
-          · exact hl hb1 ha2 (by omega)
-        exact Subtype.ext (by rw [← ha, ← hb, eqQ])
-      simpa using Fintype.card_le_of_injective enc inj
-    have ht : 54 ≤ T.card := by
-      simp only [T, card_Ico]
-      have : m ^ 2 + 54 ≤ (m + 1) ^ 2 := by nlinarith
-      omega
-    obtain ⟨U, hSU, hUT, hcard⟩ := exists_subsuperset_card_eq (filter_subset grid T) hs ht
-    exact ⟨U.orderEmbOfFin hcard, fun i => hUT (U.orderEmbOfFin_mem hcard i), fun n hn hg => by
-      rw [range_orderEmbOfFin]; exact hSU (mem_filter.2 ⟨hn, hg⟩)⟩
-  choose e he he' using hn
-  let a (n : ℕ) := if h : 2916 ≤ n then e (n / 54) (by omega) ⟨n % 54, mod_lt _ (by decide)⟩ else n
-  have hbd (n : ℕ) (hn : 2916 ≤ n) : (n / 54) ^ 2 ≤ a n ∧ a n < (n / 54 + 1) ^ 2 := by
-    simp only [a, dif_pos hn]; exact mem_Ico.1 (he _ _ _)
-  have hm1 : StrictMono a := strictMono_nat_of_lt_succ fun n => by
-    by_cases hn : 2916 ≤ n
-    · have hs : 2916 ≤ n + 1 := by omega
-      by_cases hq : n / 54 = (n + 1) / 54
-      · simp only [a, dif_pos hn, dif_pos hs]; generalize_proofs; simp only [← hq]
-        exact (e _ _).strictMono (show n % 54 < (n + 1) % 54 by omega)
-      · exact (hbd n hn).2.trans_le ((Nat.pow_le_pow_left (by omega) 2).trans (hbd _ hs).1)
-    · by_cases hs : 2916 ≤ n + 1
-      · have heq : n = 2915 := by omega
-        subst heq
-        simpa [a, -Nat.reduceDiv] using lt_of_lt_of_le (by decide) (hbd 2916 (by decide)).1
-      · simp [a, hn, hs]
-  have hg (x : ℕ) (hx : grid x) : x ∈ Set.range a := by
-    by_cases h : 2916 ≤ x
-    · let m := Nat.sqrt x
-      have hl : m ^ 2 ≤ x := Nat.sqrt_le' x
-      have hu : x < (m + 1) ^ 2 := Nat.lt_succ_sqrt' x
-      have hm : 54 ≤ m := by_contra fun hh => by have := Nat.pow_le_pow_left (show m + 1 ≤ 54 by omega) 2; omega
-      obtain ⟨i, hi⟩ := he' m hm x (mem_Ico.2 ⟨hl, hu⟩) hx
-      refine ⟨m * 54 + i.1, ?_⟩
-      have := i.2
-      have hlg : 2916 ≤ m * 54 + i.1 := by omega
-      have hdv : (m * 54 + i.1) / 54 = m := by omega
-      have hmd : (m * 54 + i.1) % 54 = i.1 := by omega
-      simpa only [a, dif_pos hlg, hdv, hmd] using hi
-    · exact ⟨x, by simp [a, h]⟩
-  refine ⟨a, hm1, Set.isAddBasisOfOrder_two_iff.2 fun n => by
-    obtain ⟨x, y, hx, hy, hxy⟩ := hv n; exact ⟨x, hg x hx, y, hg y hy, hxy⟩, (1 / 54 : ℝ) ^ 2, by norm_num, ?_⟩
-  let q (n : ℕ) : ℝ := (n / 54 : ℕ)
-  have hi := tendsto_one_div_atTop_nhds_zero_nat (𝕜 := ℝ)
-  have hk : Tendsto (fun _ : ℕ => (1 / 54 : ℝ)) atTop (𝓝 (1 / 54)) := tendsto_const_nhds
-  have hq : Tendsto (fun n : ℕ => q n / n) atTop (𝓝 (1 / 54)) := by
-    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' (by simpa using hk.sub hi) hk ?_ ?_
-    · filter_upwards [eventually_ge_atTop 1] with n hn
-      have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-      have hb : (n : ℝ) ≤ 54 * q n + 54 := by dsimp [q]; exact_mod_cast (show n ≤ 54 * (n / 54) + 54 by omega)
-      field_simp; linarith
-    · filter_upwards [eventually_ge_atTop 1] with n hn
-      have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-      have hb : 54 * q n ≤ (n : ℝ) := by dsimp [q]; exact_mod_cast (show 54 * (n / 54) ≤ n by omega)
-      field_simp; linarith
-  have hq' : Tendsto (fun n : ℕ => (q n + 1) / n) atTop (𝓝 (1 / 54)) := by
-    simpa only [add_div, add_zero] using hq.add hi
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' (hq.pow 2) (hq'.pow 2) ?_ ?_
-  · filter_upwards [eventually_ge_atTop 2916] with n hn
-    rw [div_pow]; gcongr; dsimp [q]; exact_mod_cast (hbd n hn).1
-  · filter_upwards [eventually_ge_atTop 2916] with n hn
-    rw [div_pow]; gcongr; dsimp [q]; exact_mod_cast (hbd n hn).2.le
+  let g m := 16 * 2 ^ Nat.log 2 m
+  choose U w t c using fun m => exists_subsuperset_card_eq (n := 900)
+    (inter_subset_right (s₁ := (range 300 ×ˢ {1, g m, 2 * g m + 1}).image fun p => p.2 * (900 * m ^ 2 / p.2 + p.1))
+      (s₂ := Ico (900 * m ^ 2) (900 * (m + 1) ^ 2)))
+    ((card_le_card inter_subset_left).trans (card_image_le.trans (by grw [card_product, card_le_three]; simp))) (by simp; grind)
+  let e m := (U m).orderEmbOfFin (c m)
+  let a n := e (n / 900) (.ofNat 900 n)
+  have b n := mem_Ico.1 (t _ (orderEmbOfFin_mem _ (c (n / 900)) (.ofNat 900 n)))
+  have f {x D} (d : D ∣ x) (h : x < 16 ∧ D = 1 ∨ D = g (sqrt (x / 900)) ∨ D = 2 * g (sqrt (x / 900)) + 1) : x ∈ Set.range a := by
+    have k := sqrt_le' (x / 900)
+    have l := lt_succ_sqrt' (x / 900)
+    generalize sqrt _ = m at *
+    obtain ⟨q, d⟩ := d
+    have := lt_pow_succ_log_self one_lt_two m
+    have s : 8 * m + 8 ≤ g m := by grind
+    have l : x < 900 * (m + 1) ^ 2 := by grind
+    have r : 0 < D ∧ x < 900 * m ^ 2 + 299 * D := by rcases h with h | h | h <;> constructor <;> nlinarith
+    have := lt_mul_div_succ (900 * m ^ 2) r.1
+    have o : 900 * m ^ 2 / D ≤ q := Nat.div_le_of_le_mul (by omega)
+    have : q < 900 * m ^ 2 / D + 300 := by by_contra; nlinarith
+    obtain ⟨i, u⟩ : x ∈ Set.range (e m) := by
+      rw [range_orderEmbOfFin]
+      apply w
+      simp only [mem_inter, mem_image, mem_Ico, mem_product, mem_range, mem_insert, mem_singleton]
+      exact ⟨⟨(q - 900 * m ^ 2 / D, D), by omega, by simp [o, d]⟩, by omega, l⟩
+    obtain ⟨n, v⟩ := (divModEquiv 900).surjective (m, i)
+    cases v
+    exact ⟨n, u⟩
+  have l (c : ℕ) : Tendsto (fun n : ℕ => (900 * (n / 900 + c) ^ 2 : ℕ) / (n ^ 2 : ℝ)) atTop (nhds 900⁻¹) := by
+    convert ((((tendsto_nat_floor_mul_div_atTop (a := (900⁻¹ : ℝ)) (by simp)).comp tendsto_natCast_atTop_atTop).add (tendsto_const_div_atTop_nhds_zero_nat (c : ℝ))).pow 2).const_mul 900 using 2
+    · simp [← add_div, div_pow, mul_div_assoc, inv_mul_eq_div, floor_div_ofNat]
+    · norm_num
+  refine ⟨a, strictMono_nat_of_lt_succ fun n => ?_, Set.isAddBasisOfOrder_two_iff.2 fun n => ?_, _, by simp,
+    tendsto_of_tendsto_of_tendsto_of_le_of_le (l 0) (l 1) (fun n => ?_) fun n => ?_⟩
+  · by_cases h : n / 900 = (n + 1) / 900
+    · simp only [a, ← h]
+      exact (e _).strictMono (show n % 900 < (n + 1) % 900 by omega)
+    · exact (b n).2.trans_le (.trans (by gcongr; omega) (b (n + 1)).1)
+  · suffices h : ∃ b ≤ n, b ∈ Set.range a ∧ b ≡ n [MOD g (sqrt (n / 900))] by
+      obtain ⟨b, h, r, e⟩ := h
+      refine ⟨b, r, n - b, f (.trans ?_ ((modEq_iff_dvd' h).1 e)) (.inr (.inl rfl)), add_sub_of_le h⟩
+      dsimp [g]; gcongr; simp
+    have k := sqrt_le' (n / 900)
+    generalize sqrt _ = m at *
+    rcases h : Nat.log 2 m with _ | j
+    · exact ⟨n % 16, mod_le _ _, f (one_dvd _) (.inl ⟨mod_lt _ (by simp), rfl⟩), by simp [g, h, mod_modEq]⟩
+    have i : 2 ^ j * 2 ≤ m := Nat.pow_le_of_le_log (by grind [log_zero_right]) h.ge
+    have : 0 < 2 ^ j := by simp
+    rw [show g m = 32 * 2 ^ j by grind]
+    have := mod_lt n (show 32 * 2 ^ j > 0 by omega)
+    set r := n % (32 * 2 ^ j)
+    refine ⟨(32 * 2 ^ j + 1) * (r + 32 * 2 ^ j), ?_, f (dvd_mul_right _ _) (.inr (.inr ?_)), by simp [ModEq, add_mul, r]⟩
+    · have := Nat.pow_le_pow_left i 2
+      have : 900 * m ^ 2 ≤ n := by omega
+      nlinarith
+    · dsimp [g]
+      rw [Nat.log_eq_of_pow_le_of_lt_pow (m := j) (le_sqrt'.2 _) (sqrt_lt'.2 _)]
+      · ring
+      · rw [Nat.le_div_iff_mul_le] <;> nlinarith
+      · rw [Nat.div_lt_iff_lt_mul, pow_succ 2] <;> nlinarith
+  all_goals dsimp; gcongr
+  all_goals grind
