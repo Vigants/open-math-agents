@@ -1,99 +1,66 @@
 import FormalConjectures.ErdosProblems.«1182»
 
-/-! F(n) ≥ n - 1: a connected graph on n vertices with at most n - 1 edges is a tree, and every tree
-is 3-good by Chvátal's theorem R(K₃, T) = 2n - 1, proved below.
+/-! F(n) ≥ n - 1: a connected graph on n vertices with at most n - 1 edges is a tree, and every tree T
+is 3-good by Chvátal's theorem R(K₃, T) = 2n - 1, proved inline.
 
-Upper bound: let C be triangle-free on 2n - 1 vertices. If some vertex has C-degree at least n,
-its C-neighbourhood is a clique of size n in Cᶜ, which contains T. Otherwise every vertex has
-a Cᶜ-neighbour outside any set of at most n - 1 vertices, and T embeds greedily leaf by leaf
-(`OMA.emb`).
+Reused from the previous accepted proof: the overall plan (le_F, connected with at most n - 1 edges
+implies tree by the edge count, IsLeast.csInf_eq, Chvátal's theorem); the binomial estimate by
+choose_succ_succ'; the split of the upper bound according to whether some vertex has C-degree at
+least n, with its C-neighbourhood then being a clique of Cᶜ; greedy embedding leaf by leaf with a
+fresh non-neighbour found by counting; and the whole lower bound (Fin N ↪ Fin 2 × Fin (n - 1), the
+complete bipartite graph between the two blocks, constancy of the block along walks).
 
-Lower bound: on N < 2n - 1 vertices, split the vertices into two blocks of size at most n - 1
-(via `Fin N ↪ Fin 2 × Fin (n - 1)`) and let C be the complete bipartite graph between them.
-C has no triangle, and a connected copy of T in Cᶜ would sit inside one block. -/
+New here: the greedy embedding is for forests on the fixed vertex set Fin n, by induction on the graph
+under deletion of one leaf edge (u, p.snd), instead of on trees over varying vertex types. A
+leaf u is an end of a longest path p. The embedding of the smaller forest is corrected with
+Function.update at u, which is isolated there, so no induced subgraphs, no connectedness of the
+remainder and no separate embedding lemma are needed. The clique case injects Fin n directly into
+the neighbour set. -/
 
-open SimpleGraph
+open SimpleGraph Walk Finset
 
-/-- Greedy tree embedding: if every vertex of `H` has a neighbour outside every set of at most
-`k` vertices containing it, then every tree on `k + 1` vertices is contained in `H`. -/
-lemma OMA.emb {V : Type} (H : SimpleGraph V) (x : V) (k : ℕ)
-    (hd : ∀ s : Finset V, s.card ≤ k → ∀ v ∈ s, ∃ w ∉ s, H.Adj v w) :
-    ∀ (A : Type) [Fintype A] (G : SimpleGraph A), Fintype.card A = k + 1 → G.IsTree → G ⊑ H := by
+theorem OMA.solution : type_of% @Erdos1182.erdos_1182.variants.F_ge_pred := by
   classical
-  induction k with
-  | zero =>
-    intro A _ G hA _
-    obtain ⟨y, hy⟩ := Fintype.card_eq_one_iff.mp hA
-    exact ⟨⟨⟨fun _ => x, fun h => (h.ne ((hy _).trans (hy _).symm)).elim⟩,
-      fun a b _ => (hy a).trans (hy b).symm⟩⟩
-  | succ k ih =>
-    intro A _ G hA hG
-    have := Fintype.one_lt_card_iff_nontrivial.mp (by omega : 1 < Fintype.card A)
-    -- remove a leaf `v` with unique neighbour `u`, embed the rest, then place `v` at a fresh
-    -- neighbour `w` of the image of `u`
-    obtain ⟨v, hv⟩ := hG.exists_vert_degree_one_of_nontrivial
-    obtain ⟨u, hu, hU⟩ := degree_eq_one_iff_existsUnique_adj.mp hv
-    have hS : Fintype.card ({v}ᶜ : Set A) = k + 1 := by rw [Fintype.card_compl_set]; simp [hA]
-    obtain ⟨f⟩ := ih (fun s hs => hd s (by omega)) _ _ hS
-      ⟨hG.1.induce_compl_singleton_of_degree_eq_one hv, hG.2.induce _⟩
-    obtain ⟨w, hn, hw⟩ := hd (Finset.univ.map f.toEmbedding) (by simp [hS]) (f ⟨u, hu.ne'⟩)
-      (Finset.mem_map_of_mem _ (Finset.mem_univ _))
-    refine ⟨⟨⟨fun a => if h : a = v then w else f ⟨a, h⟩, fun {a b} hab => ?_⟩, fun a b hab => ?_⟩⟩
-    · split_ifs with ha hb hb
-      · exact absurd (ha.trans hb.symm) hab.ne
-      · subst ha
-        obtain rfl := hU b hab
-        exact hw.symm
-      · subst hb
-        obtain rfl := hU a hab.symm
-        exact hw
-      · exact f.toHom.map_adj hab
-    · dsimp at hab
-      split_ifs at hab with ha hb hb
-      · exact ha.trans hb.symm
-      · exact (hn (hab ▸ Finset.mem_map_of_mem _ (Finset.mem_univ _))).elim
-      · exact (hn (hab ▸ Finset.mem_map_of_mem _ (Finset.mem_univ _))).elim
-      · exact congrArg Subtype.val (f.injective hab)
-
-lemma OMA.chv {n : ℕ} (T : SimpleGraph (Fin n)) (hT : T.IsTree) : Erdos1182.IsTriangleGood T := by
-  classical
-  obtain ⟨x⟩ := hT.1.2
-  have := x.2
-  refine IsLeast.csInf_eq ⟨fun C => ?_, fun N hN => ?_⟩
-  · by_cases h3 : C.CliqueFree 3
-    · right
-      by_cases hd : ∀ v, C.degree v < n
-      · refine OMA.emb _ ⟨0, by omega⟩ (n - 1) (fun s hs v hv => ?_) _ T (by simp; omega) hT
-        obtain ⟨w, h1, h2⟩ := Finset.exists_mem_notMem_of_card_lt_card (s := C.neighborFinset v)
-          (t := sᶜ) (by rw [Finset.card_compl, card_neighborFinset_eq_degree]; simp; have := hd v; omega)
-        exact ⟨w, by simpa using h1, by simp at h1 h2; exact ⟨fun h => h1 (h ▸ hv), h2⟩⟩
-      · push Not at hd
-        obtain ⟨v, hv⟩ := hd
-        obtain ⟨t, ht, hc⟩ :=
-          Finset.exists_subset_card_eq (hv.trans_eq (card_neighborFinset_eq_degree C v).symm)
-        exact (IsContained.of_le le_top).trans ((not_cliqueFree_iff_top_isContained n).mp fun h =>
-          h t ⟨((isClique_compl C).2 (isIndepSet_neighborSet_of_triangleFree C h3 v)).subset
-            (Set.subset_toFinset.1 ht), hc⟩)
-    · exact .inl ((not_cliqueFree_iff_top_isContained 3).mp h3)
-  · by_contra! h
+  intro n hn
+  refine Erdos1182.le_F (by cases n <;> simp [Nat.choose_succ_succ']) fun T hT hE =>
+    IsLeast.csInf_eq ⟨fun C => or_iff_not_imp_left.2 fun h => ?_, fun N hN => ?_⟩
+  · have hi := (isTree_iff_connected_and_card.2 ⟨hT, by
+      grind [hT.card_vert_le_card_edgeSet_add_one, Nat.card_fin, Nat.card_coe_set_eq]⟩).2
+    by_cases! hv : ∃ v, n ≤ C.degree v
+    · obtain ⟨v, hv⟩ := hv
+      have ⟨f⟩ : Nonempty (Fin n ↪ C.neighborSet v) :=
+        Function.Embedding.nonempty_of_card_le (by rwa [Fintype.card_fin, card_neighborSet_eq_degree])
+      have i := Subtype.val_injective.comp f.injective
+      exact ⟨⟨⟨_, fun {a b} k => C.isClique_compl.2 (isIndepSet_neighborSet_of_triangleFree C
+        (not_imp_comm.1 (not_cliqueFree_iff_top_isContained 3).1 h) v) (f a).2 (f b).2 (i.ne k.ne)⟩, i⟩⟩
+    clear hT hE
+    induction T using WellFoundedLT.induction with | ind T ih
+    by_cases e : T = ⊥
+    · exact ⟨⟨⟨Fin.castLE (by omega), by simp [e]⟩, Fin.castLE_injective (by omega)⟩⟩
+    have ⟨a, b, k⟩ := ne_bot_iff_exists_adj.1 e
+    have ⟨u, v, p, hp, hm⟩ := exists_isPath_forall_isPath_length_le_length T (N := ⟨a⟩)
+    have hk := p.adj_snd (not_nil_iff_lt_length.2 (hm _ _ _ (Path.singleton k).2))
+    have hu w (k : T.Adj u w) : w = p.snd := hi.eq_snd_of_adj_start hp k (by_contra fun s =>
+      (hm _ _ _ (hp.cons s (h := k.symm))).not_gt (by simp))
+    have ⟨f⟩ := ih _ ⟨deleteEdges_le {s(u, p.snd)}, fun h => by simpa using h _ _ hk⟩ (hi.anti (deleteEdges_le _))
+    have ⟨w, _, hw⟩ := exists_mem_notMem_of_card_lt_card (t := univ)
+      (((card_union_le ((univ.erase u).image f) _).trans_lt
+        (add_lt_add_of_le_of_lt card_image_le (hv (f p.snd)))).trans_eq (by simp; omega))
+    have hf x y := f.toHom.map_adj (v := x) (w := y)
+    have i x y := f.injective (a₁ := x) (a₂ := y)
+    refine ⟨⟨⟨Function.update f u w, fun {x y} k => ?_⟩, fun x y k => ?_⟩⟩ <;>
+      simp [Function.update_apply] at * <;>
+      grind [T.adj_comm, C.adj_comm, T.irrefl]
+  · by_contra! l
     have e := (Fin.castLEEmb (by omega : N ≤ 2 * (n - 1))).trans finProdFinEquiv.symm.toEmbedding
     rcases hN ((⊤ : SimpleGraph (Fin 2)).comap fun v => (e v).1) with ⟨⟨f⟩⟩ | ⟨⟨f⟩⟩
-    · exact absurd (Fin.le_of_injective (fun i => (e (f i)).1)
-        fun i j h => by_contra fun hij => f.toHom.map_adj hij h) (by omega)
-    · have k (i j) : (e (f i)).1 = (e (f j)).1 := by
-        obtain ⟨w⟩ := hT.1.1 i j
+    · have := Fin.le_of_injective (fun i => (e (f i)).1)
+        fun i j h => by_contra fun k => f.toHom.map_adj k h
+      omega
+    · have k i j : (e (f i)).1 = (e (f j)).1 := (hT.1 i j).elim fun w => by
         induction w with
         | nil => rfl
-        | cons h _ ih => exact (not_ne_iff.mp (f.toHom.map_adj h).2).trans ih
+        | cons h _ ih => exact (not_ne_iff.1 (f.toHom.map_adj h).2).trans ih
       have := Fin.le_of_injective (fun i => (e (f i)).2)
         fun i j h => f.injective (e.injective (Prod.ext (k i j) h))
       omega
-
-theorem OMA.solution : type_of% @Erdos1182.erdos_1182.variants.F_ge_pred := by
-  intro n hn
-  refine Erdos1182.le_F ?_ fun G hG hE => OMA.chv G (isTree_iff_connected_and_card.2 ⟨hG, ?_⟩)
-  · obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-    simp [Nat.choose_succ_succ']
-  · have := hG.card_vert_le_card_edgeSet_add_one
-    simp only [Nat.card_fin, Nat.card_coe_set_eq] at this ⊢
-    omega
