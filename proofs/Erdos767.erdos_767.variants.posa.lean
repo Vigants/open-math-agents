@@ -1,90 +1,73 @@
 import FormalConjectures.ErdosProblems.«767»
-import Mathlib.Tactic
+
+/-!
+Upper bound: induction on `n` through `G.comap v.succAbove`, where `v` starts a longest path; a vertex
+of degree at least three there would give a chorded cycle. The base `n = 4` sums the adjacency matrix,
+since a 4-cycle with a chord is excluded. `T` transports chorded cycles along graph embeddings.
+Lower bound: the complete bipartite graph on `Fin 2 ⊕ Fin (n - 2)`, moved to `Fin n` by `overFinIso`.
+
+Reused from the incumbent proof: closing a path from `u` to a neighbour `x` into a cycle with chord `u y`
+(its lemma `L`, with the `cons_isCycle_iff` construction); the longest-path argument for a vertex of
+degree at most two, including extension of the path by an outside neighbour and cutting it with
+`takeUntil`; the excluded chorded 4-cycle on four vertices; the extremal graph `K_{2,n-2}` and the
+argument that a degree-two vertex on a cycle has both its edges on it, via
+`ncard_neighborSet_toSubgraph_eq_two`; and the assembly with `IsGreatest.csSup_eq`.
+New here: the induction on `Fin n` in place of vertex subsets, the transport lemma, the base case by the
+degree sum, and Mathlib's longest path and bipartite edge count.
+-/
 
 open SimpleGraph Walk Erdos767 Finset
 
 theorem OMA.solution : type_of% @Erdos767.erdos_767.variants.posa := fun n hn => by
   classical
+  have T {V W : Type} {G : SimpleGraph V} {H : SimpleGraph W} (f : G ↪g H) :
+      HasCycleWithIncidentChords G 1 → HasCycleWithIncidentChords H 1 := fun ⟨_, c, hc, _, hg, h⟩ =>
+    ⟨_, c.map f.toHom, hc.map f.injective, _, f.injective.comp hg, fun i => have ⟨a, b, _, d⟩ := h i
+      ⟨f.toHom.map_adj a, fun x => b ((List.mem_map_of_injective (Sym2.map.injective f.injective)).1 (edges_map f.toHom c ▸ x)),
+        start_mem_support _, support_map f.toHom c ▸ List.mem_map_of_mem d⟩⟩
+  have L {m} {G : SimpleGraph (Fin m)} (hG : ¬HasCycleWithIncidentChords G 1) {u w x y} (p : G.Walk u w)
+      (hp : p.IsPath) (h : G.Adj u x) (k : G.Adj u y) (hx : x ∈ p.support) (hy : y ∈ p.support) :
+      y = x ∨ y = p.snd ∨ x = p.snd := by
+    wlog i : y ∈ (p.takeUntil x hx).support generalizing x y
+    · grind [takeUntil_eq_take, support_copy, support_take, List.mem_take_iff_idxOf_lt]
+    rw [← snd_takeUntil h.ne' p hx]
+    by_contra! r
+    have q := hp.takeUntil hx
+    exact hG ⟨u, .cons h (p.takeUntil x hx).reverse, (cons_isCycle_iff _ _).2 ⟨q.reverse, by simpa using r.2.2 ∘ q.eq_snd_of_mem_edges⟩,
+      fun _ => y, Function.injective_of_subsingleton _, fun _ => ⟨k, by simpa [r, h.ne] using r.2.1 ∘ q.eq_snd_of_mem_edges, by simp, by simp [i]⟩⟩
   have h (G : SimpleGraph (Fin n)) (hG : ¬HasCycleWithIncidentChords G 1) : #G.edgeFinset ≤ 2 * n - 4 := by
-    have L : ∀ {u x y} (q : G.Walk u x), q.IsPath → G.Adj u x → G.Adj u y → y ∈ q.support → y ≠ x →
-        y ≠ q.snd → x ≠ q.snd → False := fun {u x y} q hq h h' hy h1 h2 h3 => by
-      have F (z) (he : s(u, z) ∈ q.edges) : z = q.snd := by
-        cases q <;> simp_all
-        grind [fst_mem_support_of_mem_edges]
-      exact hG ⟨u, .cons h q.reverse, (cons_isCycle_iff _ _).2 ⟨hq.reverse, by simpa using h3 ∘ F x⟩,
-        fun _ => y, fun _ _ _ => Subsingleton.elim .., fun _ => ⟨h', by simpa [h1, h.ne] using h2 ∘ F y, by simp, by simp [hy]⟩⟩
-    have U : ∀ S : Finset _, #(G.edgeFinset ∩ S.sym2) ≤ 2 * #S - 3 - min 1 (#S / 4) :=
-      strongInduction fun S ih => by
-      rcases S.eq_empty_or_nonempty with rfl | ⟨s, hs⟩
-      · simp
-      have P : ∀ S : Finset _, ∀ v ∈ S, #(G.edgeFinset ∩ S.sym2) ≤
-          #(G.edgeFinset ∩ (S.erase v).sym2) + #(S.filter (G.Adj v)) := fun S v hv => by
-        refine (card_le_card fun e he => ?_).trans ((card_union_le _
-          ((S.filter (G.Adj v)).image (s(v, ·)))).trans (Nat.add_le_add_left card_image_le _))
-        induction e using Sym2.ind
-        simp at he ⊢
-        grind [adj_comm]
-      obtain ⟨v, hv, h2⟩ : ∃ v ∈ S, #(S.filter (G.Adj v)) ≤ 2 := by
-        by_contra! h
-        obtain ⟨⟨u, w, p, hp⟩, hS, hm⟩ := (univ.filter fun q : Σ u w, G.Path u w =>
-          ∀ z ∈ q.2.2.1.support, z ∈ S).exists_max_image (·.2.2.1.length) ⟨⟨s, s, .nil, .nil⟩, by simp [hs]⟩
-        simp at hS
-        have hN : ∀ y ∈ S, G.Adj u y → y ∈ p.support := fun y hy ha => by_contra fun hn => by
-          simpa using hm ⟨y, w, .cons ha.symm p, hp.cons hn⟩ (by simp [hy]; exact hS)
-        have := (lt_tsub_iff_right.2 (h u (hS u p.start_mem_support))).trans_le
-          (pred_card_le_card_erase (a := p.snd))
-        obtain ⟨x, hx, hm⟩ := exists_max_image _ (p.support.idxOf ·) (card_pos.1 (Nat.zero_lt_of_lt this))
-        obtain ⟨y, hy, hyx⟩ := exists_mem_ne this x
-        simp at hx hy
-        have hxp := hN x hx.2.1 hx.2.2
-        have e := snd_takeUntil hx.2.2.ne' p hxp
-        exact L _ (hp.takeUntil hxp) hx.2.2 hy.2.2 (by
-          grind [takeUntil_eq_take, support_copy, support_take,
-            List.mem_take_iff_idxOf_lt]) hyx (e ▸ hy.1) (e ▸ hx.1)
-      have := P S v hv
-      have := ih _ (erase_ssubset hv)
-      have N : ∀ (T : Finset _) v, T.filter (G.Adj v) ⊆ T.erase v := fun _ _ _ => by grind [Adj.ne]
-      have h3 := card_le_card (N S v)
-      have := card_erase_of_mem hv
-      by_contra hc
-      have T : ∀ p ∈ S.erase v, ∀ q ∈ S.erase v, q ≠ p → G.Adj p q := fun p hp q hq h => by
-        have := P _ p hp
-        have := ih _ ((erase_ssubset hp).trans (erase_ssubset hv))
-        have := card_erase_of_mem hp
-        exact (mem_filter.1 ((eq_of_subset_of_card_le (N _ p) (by omega)).ge (mem_erase.2 ⟨h, hq⟩))).2
-      obtain ⟨a, ha, b, hb, hab⟩ := one_lt_card.1 (by omega : 1 < #(S.filter (G.Adj v)))
-      obtain ⟨c, hc, hc'⟩ := exists_mem_notMem_of_card_lt_card (h3.lt_of_ne (by omega))
-      have ha' := N _ _ ha
-      have hb' := N _ _ hb
-      have hac := ne_of_mem_of_not_mem ha hc'
-      have hbc := ne_of_mem_of_not_mem hb hc'
-      simp at ha hb
-      have hcv := (mem_erase.1 hc).1
-      exact L (.cons (T a ha' c hc hac.symm) (.cons (T c hc b hb' hbc) (.cons hb.2.symm .nil)))
-        (by simp [hab, hac, hbc.symm, ha.2.ne', hb.2.ne', hcv]) ha.2.symm (T a ha' b hb' hab.symm)
-        (by simp) hb.2.ne' hbc hcv.symm
-    have := U univ
-    simp at this
+    induction n, hn using Nat.le_induction with
+    | base =>
+      have C a b c d (h : G.Adj a b) (i : G.Adj b c) (j : G.Adj c d) (k : G.Adj a d) (l : G.Adj a c) : b = d := by
+        by_contra e
+        simpa [j.ne, i.ne', Ne.symm e] using L hG (.cons h (.cons i (.cons j .nil))) (by simp [*, G.ne_of_adj]) k l (by simp) (by simp)
+      have := G.two_mul_card_edgeFinset
+      simp only [card_filter, Fintype.sum_prod_type, Fin.sum_univ_four] at this
+      grind (splits := 20) [G.adj_comm, G.irrefl]
+    | succ m _ ih =>
+      obtain ⟨v, w, p, hp, hm⟩ := exists_isPath_forall_isPath_length_le_length G
+      have : G.degree v ≤ 2 := le_of_not_gt fun d => by
+        have N y (h : G.Adj v y) : y ∈ p.support := by_contra fun hn => by
+          simpa using hm _ _ (.cons h.symm p) (hp.cons hn)
+        have := two_lt_card.1 d
+        simp at this
+        grind
+      have := (Iso.card_edgeFinset_eq (G' := G.induce {v}ᶜ) (.comap (finSuccAboveEquiv v) _)).ge.trans
+        (ih _ (hG ∘ T (.comap v.succAboveEmb G)))
+      rw [card_edgeFinset_induce_compl_singleton, card_edgeFinset_deleteIncidenceSet] at this
+      omega
+  have f := (completeBipartiteGraph (Fin 2) (Fin (n - 2))).overFinIso (n := n) (by simp; omega)
+  refine IsGreatest.csSup_eq ⟨⟨_, fun x => ?_, f.card_edgeFinset_eq.symm.trans ?_⟩, fun m ⟨G, hG, e⟩ => e ▸ h G hG⟩
+  · obtain ⟨v, c, hc, f, -, hf⟩ := T f.symm.toEmbedding x
+    have key a b (hs : .inr b ∈ c.support) : s(.inr b, .inl a) ∈ c.edges :=
+      adj_toSubgraph_iff_mem_edges.1 ((Set.eq_of_subset_of_ncard_le (s := c.toSubgraph.neighborSet (.inr b))
+        (t := .range .inl) (fun x hx => by
+          cases x <;> simpa using c.toSubgraph.adj_sub hx) (by
+        simp [hc.ncard_neighborSet_toSubgraph_eq_two hs, Set.ncard_range_of_injective Sum.inl_injective])).ge ⟨a, rfl⟩)
+    have := hf 0
+    generalize f 0 = w at this
+    cases v <;> cases w <;> grind [completeBipartiteGraph_adj, Sym2.eq_swap, isChord_sym2Mk]
+  · apply ENat.natCast_inj.1
+    simp [← Set.encard_coe_eq_coe_finsetCard, encard_edgeSet_completeBipartiteGraph]
+    norm_cast
     omega
-  let K : SimpleGraph (Fin n) := { Adj a b := (a.1 < 2) ≠ (b.1 < 2) }
-  have hK : ¬HasCycleWithIncidentChords K 1 := by
-    rintro ⟨v, c, hc, f, -, hf⟩
-    have key : ∀ a b, K.Adj b a → 2 ≤ b.1 → b ∈ c.support → c.toSubgraph.Adj b a := fun a b h hb hs => by
-      by_contra hne
-      have := (hc.ncard_neighborSet_toSubgraph_eq_two hs).symm.trans_le <| Set.ncard_le_ncard
-        (t := {(⟨1 - a.1, by omega⟩ : Fin n)}) fun x (hx : c.toSubgraph.Adj b x) => by
-        have h1 := c.toSubgraph.adj_sub hx
-        have h2 : x ≠ a := fun e => hne (e ▸ hx)
-        simp [K, Fin.ext_iff] at h h1 h2 ⊢
-        omega
-      simp at this
-    obtain ⟨h, h', hv, hw⟩ := hf 0
-    refine h' (adj_toSubgraph_iff_mem_edges.1 ?_)
-    by_cases hb : 2 ≤ v.1
-    · exact key _ _ h hb hv
-    · exact (key v (f 0) h.symm (by simp [K] at h; omega) hw).symm
-  have hE : 2 * n - 4 ≤ #K.edgeFinset := (card_le_card_of_injOn (t := K.edgeFinset) (s := univ)
-    (fun p : Fin 2 × Fin (n - 2) => s(⟨p.1, by omega⟩, ⟨p.2.1 + 2, by omega⟩))
-    (fun p _ => by simp [K]; omega) fun p _ q _ h => by grind).trans' (by simp; omega)
-  exact IsGreatest.csSup_eq ⟨⟨K, hK, (h _ hK).antisymm (by convert hE; rfl)⟩, fun m ⟨G, hG, e⟩ => e ▸ h G hG⟩
-
