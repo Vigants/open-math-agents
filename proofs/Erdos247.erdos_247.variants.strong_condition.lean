@@ -1,7 +1,13 @@
 import FormalConjectures.ErdosProblems.«247»
 import Mathlib
 
-/-! A finite dyadic carry proof for Erdős Problem 247. -/
+/-! A finite dyadic carry proof for Erdős Problem 247, shortened from the incumbent proof.
+Reused from the incumbent: the whole argument (dyadic weights q, finite truncations xk,
+Lipschitz error bound, exponent bound, avoiding-window cuts, finite carry contradiction via the
+positive leading coefficient, after Bailey, Borwein, Crandall and Pomerance) and most lemmas.
+Changes: merged tail estimates into one lemma via a combined quarter bound, a Finset version of
+exists_scaled_integer reused for the low part, StrictMono.add_le_nat, natDegree_pos_of_aeval_root,
+and nlinarith closings in exponent_bound and poly_error. -/
 
 open Filter Finset Polynomial
 open scoped BigOperators
@@ -20,25 +26,21 @@ private lemma q_anti : Antitone q := by
   intro i j h
   exact pow_le_pow_of_le_one (by norm_num) (by norm_num) h
 
-private lemma q_scale (i j : ℕ) (h : i ≤ j) : q i * q (j-i) = q j := by
-  rw [← q_add, Nat.add_sub_of_le h]
-
 private lemma q_twopow (i j : ℕ) (h : i ≤ j) :
     q j * (2 : ℝ)^(j-i) = q i := by
-  rw [← q_scale i j h]
+  rw [← Nat.add_sub_of_le h, Nat.add_sub_cancel_left, q_add, mul_assoc]
   unfold q
-  rw [mul_assoc, ← mul_pow]
+  rw [← mul_pow]
   norm_num
 
-private lemma quarter (B : ℕ) : (B : ℝ) * q (B+2) ≤ 1/4 := by
-  have h : (B : ℝ) ≤ 2^B := by exact_mod_cast B.lt_two_pow_self.le
-  calc
-    (B : ℝ) * q (B+2) ≤ (2:ℝ)^B * q (B+2) :=
-      mul_le_mul_of_nonneg_right h (q_pos _).le
-    _ = 1/4 := by
-      have ht := q_twopow 2 (B+2) (by omega)
-      rw [show (B+2-2) = B by omega] at ht
-      convert ht using 1 <;> norm_num [mul_comm, q]
+private lemma lt_one (B : ℕ) : (B : ℝ) * q B < 1 := by
+  unfold q
+  rw [one_div_pow, mul_one_div, div_lt_one (by positivity)]
+  exact_mod_cast B.lt_two_pow_self
+
+private lemma quarter (m B : ℕ) : (B : ℝ) * q (m+(B+2)) ≤ q m / 4 := by
+  rw [q_add, q_add, show q 2 = 1/4 by norm_num [q]]
+  nlinarith [q_pos m, q_pos B, lt_one B]
 
 private lemma exists_avoiding {S : Finset ℕ} (a j K : ℕ)
     (h : S.card*K < j) :
@@ -56,35 +58,36 @@ private lemma exists_avoiding {S : Finset ℕ} (a j K : ℕ)
     dsimp
     omega⟩
 
-private lemma exists_scaled_integer {ι : Type*} [Fintype ι] (c : ι → ℤ)
-    (w : ι → ℕ) (R : ℕ) (hR : ∀ i, w i ≤ R) :
-    ∃ z : ℤ, (∑ i, (c i : ℝ) * q (w i)) = q R * z := by
-  refine ⟨∑ i, c i * 2^(R-w i), ?_⟩
+private lemma exists_scaled_integer {ι : Type*} (c : ι → ℤ)
+    (w : ι → ℕ) (s : Finset ι) (R : ℕ) (hR : ∀ i ∈ s, w i ≤ R) :
+    ∃ z : ℤ, (∑ i ∈ s, (c i : ℝ) * q (w i)) = q R * z := by
+  refine ⟨∑ i ∈ s, c i * 2^(R-w i), ?_⟩
   push_cast
   rw [mul_sum]
   apply sum_congr rfl
   intro i hi
-  rw [← q_twopow (w i) R (hR i)]
+  rw [← q_twopow (w i) R (hR i hi)]
   ring
 
 private lemma tail_bound {ι : Type*} [Fintype ι]
-    (c : ι → ℤ) (w : ι → ℕ) (s : Finset ι) (m : ℕ)
-    (h : ∀ i ∈ s, m ≤ w i) :
-    |∑ i ∈ s, (c i : ℝ) * q (w i)| ≤ (∑ i, (c i).natAbs : ℕ) * q m := by
+    (c : ι → ℤ) (w : ι → ℕ) (s : Finset ι) (m B : ℕ)
+    (hB : (∑ i, (c i).natAbs) ≤ B) (h : ∀ i ∈ s, m+(B+2) ≤ w i) :
+    |∑ i ∈ s, (c i : ℝ) * q (w i)| ≤ q m / 4 := by
   calc
     _ ≤ ∑ i ∈ s, |(c i : ℝ) * q (w i)| := abs_sum_le_sum_abs _ _
-    _ ≤ ∑ i ∈ s, ((c i).natAbs : ℝ) * q m := by
+    _ ≤ ∑ i ∈ s, ((c i).natAbs : ℝ) * q (m+(B+2)) := by
       apply sum_le_sum
       intro i hi
       rw [abs_mul, abs_of_nonneg (q_pos _).le, Nat.cast_natAbs]
       have hc : (0:ℝ) ≤ |(c i : ℝ)| := abs_nonneg _
       exact_mod_cast mul_le_mul_of_nonneg_left (q_anti (h i hi)) hc
-    _ ≤ _ := by
+    _ ≤ (∑ i, (c i).natAbs : ℕ) * q (m+(B+2)) := by
       push_cast
       rw [sum_mul]
-      exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (by
-        intros
-        exact mul_nonneg (Nat.cast_nonneg _) (q_pos _).le)
+      exact sum_le_sum_of_subset_of_nonneg (subset_univ _) fun _ _ _ =>
+        mul_nonneg (Nat.cast_nonneg _) (q_pos _).le
+    _ ≤ B * q (m+(B+2)) := mul_le_mul_of_nonneg_right (by exact_mod_cast hB) (q_pos _).le
+    _ ≤ _ := quarter m B
 
 /-- A positive term in a gap for negative terms contradicts the small total
 when an earlier cut is separated from every subsequent term. -/
@@ -98,59 +101,23 @@ private lemma finite_carry {ι : Type*} [Fintype ι]
     False := by
   classical
   let v (i : ι) := (c i : ℝ) * q (w i)
-  let low := univ.filter fun i => w i ≤ R
   let mid := univ.filter fun i => R < w i ∧ w i ≤ w i₀+B+2
   let high := univ.filter fun i => w i₀+B+2 < w i
   let tail := univ.filter fun i => R < w i
-  let z : ℤ := ∑ i ∈ low, c i * 2^(R-w i)
-  have hlow : ∑ i ∈ low, v i = q R * z := by
-    dsimp [z]
-    push_cast
-    rw [mul_sum]
-    apply sum_congr rfl
-    intro i hi
-    have hw : w i ≤ R := (mem_filter.1 hi).2
-    dsimp [v]
-    rw [← q_twopow (w i) R hw]
-    ring
+  obtain ⟨z, hlow⟩ := exists_scaled_integer c w (univ.filter fun i => w i ≤ R) R
+    fun i hi => (mem_filter.1 hi).2
   have htail : ∑ i ∈ tail, v i = (∑ i ∈ mid, v i) + ∑ i ∈ high, v i := by
     rw [← sum_filter_add_sum_filter_not tail (fun i => w i ≤ w i₀+B+2)]
     congr 1 <;> congr 1 <;> ext i <;> simp [tail, mid, high]
     omega
   have htot : ∑ i, v i = q R * z + ∑ i ∈ tail, v i := by
-    rw [← sum_filter_add_sum_filter_not univ (fun i => w i ≤ R) v, hlow]
+    rw [← sum_filter_add_sum_filter_not univ (fun i => w i ≤ R) v,
+      show ∑ i ∈ univ.filter (fun i => w i ≤ R), v i = q R * z from hlow]
     simp [tail, not_le]
-  have htail_small : |∑ i ∈ tail, v i| ≤ q R / 4 := by
-    calc
-      _ ≤ (∑ i, (c i).natAbs : ℕ) * q (R+(B+2)) :=
-        tail_bound c w tail _ fun i hm => by
-          have : R < w i := (mem_filter.1 hm).2
-          have := hzero i this
-          omega
-      _ ≤ q R / 4 := by
-        rw [q_add]
-        have hh : ((∑ i, (c i).natAbs : ℕ) : ℝ) ≤ B := by exact_mod_cast hB
-        calc
-          _ ≤ (B:ℝ) * (q R * q (B+2)) :=
-            mul_le_mul_of_nonneg_right hh (mul_nonneg (q_pos _).le (q_pos _).le)
-          _ ≤ _ := by
-            have H := mul_le_mul_of_nonneg_left (quarter B) (q_pos R).le
-            linarith only [H]
-  have hhigh : |∑ i ∈ high, v i| ≤ q (w i₀) / 4 := by
-    calc
-      _ ≤ (∑ i, (c i).natAbs : ℕ) * q (w i₀+(B+2)) :=
-        tail_bound c w high _ fun i hm => by
-          have : w i₀+B+2 < w i := (mem_filter.1 hm).2
-          omega
-      _ ≤ q (w i₀) / 4 := by
-        rw [q_add]
-        have hh : ((∑ i, (c i).natAbs : ℕ) : ℝ) ≤ B := by exact_mod_cast hB
-        calc
-          _ ≤ (B:ℝ) * (q (w i₀) * q (B+2)) :=
-            mul_le_mul_of_nonneg_right hh (mul_nonneg (q_pos _).le (q_pos _).le)
-          _ ≤ _ := by
-            have H := mul_le_mul_of_nonneg_left (quarter B) (q_pos (w i₀)).le
-            linarith only [H]
+  have htail_small : |∑ i ∈ tail, v i| ≤ q R / 4 :=
+    tail_bound c w tail R B hB fun i hm => by have := hzero i (mem_filter.1 hm).2; omega
+  have hhigh : |∑ i ∈ high, v i| ≤ q (w i₀) / 4 :=
+    tail_bound c w high _ B hB fun i hm => by have := (mem_filter.1 hm).2; omega
   have hmid : q (w i₀) ≤ ∑ i ∈ mid, v i := by
     have hmem : i₀ ∈ mid := mem_filter.2 ⟨mem_univ _, hRi, by omega⟩
     have hc : (1 : ℝ) ≤ c i₀ := by exact_mod_cast (show (1:ℤ) ≤ c i₀ by omega)
@@ -166,21 +133,16 @@ private lemma finite_carry {ι : Type*} [Fintype ι]
       _ ≤ (L:ℝ) * q N := hV
       _ ≤ (B:ℝ) * q (w i₀+(B+2)) := mul_le_mul
         (by exact_mod_cast hL) (q_anti (by omega)) (q_pos _).le (by positivity)
-      _ ≤ _ := by rw [q_add]; nlinarith [quarter B, q_pos (w i₀)]
+      _ ≤ _ := quarter _ B
   have hz : z = 0 := by
-    have hbound := (abs_add_le (∑ i, v i) (-(∑ i ∈ tail, v i))).trans
-      (add_le_add herr (show |-(∑ i ∈ tail, v i)| ≤ q R/4 by rwa [abs_neg]))
     have hq := q_anti (show R ≤ w i₀ by omega)
-    rw [htot, add_neg_cancel_right, abs_mul, abs_of_pos (q_pos R)] at hbound
-    have hh : |(z : ℝ)| < 1 := by
-      by_contra! hh
-      nlinarith [q_pos R]
-    have hh' : |z| < 1 := by exact_mod_cast hh
-    have hh'' := abs_lt.mp hh'
-    omega
+    have h1 := abs_le.1 herr
+    have h2 := abs_le.1 htail_small
+    rw [htot] at h1
+    have : |(z:ℝ)| < 1 := by rw [abs_lt]; constructor <;> nlinarith [q_pos R]
+    exact Int.abs_lt_one_iff.1 (by exact_mod_cast this)
   rw [hz, Int.cast_zero, mul_zero, zero_add, htail] at htot
   linarith [(abs_le.1 hhigh).1, (abs_le.1 herr).2, q_pos (w i₀)]
-
 
 private def wgt (n : ℕ → ℕ) (k : ℕ) : Option (Fin k) → ℕ :=
   fun u => u.elim 0 (fun i => n i)
@@ -216,18 +178,11 @@ private lemma xk_approx (n : ℕ → ℕ) (hn : StrictMono n) (k : ℕ) :
   have hs : Summable (q ∘ n) := q_summable.comp_injective hn.injective
   have htail : Summable (fun i => q (n (i+k))) :=
     hs.comp_injective (fun i j hij => Nat.add_right_cancel hij)
-  have hnstep : ∀ i, n k + i ≤ n (i+k) := by
-    intro i
-    induction i with
-    | zero => simp
-    | succ i ih =>
-      have hk := hn (show i+k < (i+1)+k by omega)
-      omega
   have htail_ge : 0 ≤ ∑' i, q (n (i+k)) := tsum_nonneg fun _ => (q_pos _).le
   have htail_le : ∑' i, q (n (i+k)) ≤ 2*q (n k) := by
     calc
       _ ≤ ∑' i, q (n k) * q i := htail.tsum_le_tsum
-        (fun i => (q_anti (hnstep i)).trans_eq (q_add _ _))
+        (fun i => (q_anti (by have := hn.add_le_nat i k; omega)).trans_eq (q_add _ _))
         (q_summable.mul_left _)
       _ = _ := by rw [tsum_mul_left, q_tsum, mul_comm]
   have heq : ∑ i ∈ range k, q (n i) + ∑' i, q (n (i+k)) = ∑' i, q (n i) :=
@@ -236,26 +191,20 @@ private lemma xk_approx (n : ℕ → ℕ) (hn : StrictMono n) (k : ℕ) :
   have hsum_le : ∑' i, q (n i) ≤ 2 := by
     rw [← q_tsum]
     exact hs.tsum_le_tsum (fun i => q_anti (hn.id_le i)) q_summable
-  have habs : xk n k - (1 + ∑' i, q (n i)) ≤ 0 := by unfold xk; linarith
-  refine ⟨⟨by unfold xk; linarith, by unfold xk; linarith⟩,
-    ⟨by linarith, by linarith⟩, ?_⟩
-  rw [abs_of_nonpos habs]
   unfold xk
-  linarith
+  refine ⟨⟨by linarith, by linarith⟩, ⟨by linarith, by linarith⟩, abs_le.2 ⟨by linarith, by linarith⟩⟩
 
 private lemma poly_error (P : ℤ[X]) (n : ℕ → ℕ) (hn : StrictMono n)
     (hP : aeval (1 + ∑' i, q (n i)) P = (0:ℝ)) :
     ∃ L : ℕ, ∀ k, |aeval (xk n k) P| ≤ L * q (n k) := by
-  obtain ⟨K, hK⟩ := (Polynomial.contDiff_aeval (𝕜 := ℝ) P 1).contDiffOn.exists_lipschitzOnWith
+  obtain ⟨K, hK⟩ := (contDiff_aeval (𝕜 := ℝ) P 1).contDiffOn.exists_lipschitzOnWith
     (by norm_num) (convex_Icc (0:ℝ) 3) isCompact_Icc
   obtain ⟨L, hL⟩ := exists_nat_gt (2 * (K:ℝ))
   refine ⟨L, fun k => ?_⟩
   obtain ⟨h₁,h₂,h₃⟩ := xk_approx n hn k
   have hh := hK.dist_le_mul _ h₁ _ h₂
   rw [Real.dist_eq, Real.dist_eq, hP, sub_zero] at hh
-  exact hh.trans <| (mul_le_mul_of_nonneg_left h₃ K.coe_nonneg).trans <| by
-    rw [← mul_assoc, mul_comm (K:ℝ) 2]
-    exact mul_le_mul_of_nonneg_right hL.le (q_pos _).le
+  nlinarith [mul_le_mul_of_nonneg_left h₃ K.coe_nonneg, mul_le_mul_of_nonneg_right hL.le (q_pos (n k)).le]
 
 private def coeffIndex (D k : ℕ) := Σ d : Fin (D+1), Fin d.val → Option (Fin k)
 
@@ -315,35 +264,17 @@ private lemma exponent_bound (n : ℕ → ℕ) (hn : StrictMono n) (P : ℤ[X])
       wt n u ≤ ∑ _ : Fin u.1.val, n k := sum_le_sum fun i _ => hh i
       _ = u.1.val * n k := by simp
       _ ≤ _ := Nat.mul_le_mul_right _ (by have := u.1.isLt; omega)
-  obtain ⟨z,hz⟩ := exists_scaled_integer (cf P) (wt n) (D*n k) hw
+  obtain ⟨z,hz⟩ := exists_scaled_integer (cf P) (wt n) univ (D*n k) fun u _ => hw u
   rw [← eval_terms] at hz
-  have hne : z ≠ 0 := by
-    intro h
-    exact hk₀ (k+1) (by omega) (by simpa [h] using hz)
-  have habs : (1:ℝ) ≤ |(z:ℝ)| := by
-    have hz' := abs_pos.mpr hne
-    exact_mod_cast (show (1:ℤ) ≤ |z| by omega)
+  have hne : z ≠ 0 := fun h => hk₀ (k+1) (by omega) (by simpa [h] using hz)
+  have habs : (1:ℝ) ≤ |(z:ℝ)| := by exact_mod_cast Int.one_le_abs hne
   have hu := hL (k+1)
   rw [hz, abs_mul, abs_of_pos (q_pos _)] at hu
-  have hq : q (D*n k) ≤ (L:ℝ)*q (n (k+1)) :=
-    (le_mul_of_one_le_right (q_pos _).le habs).trans hu
   by_contra! h
-  have hpow : q (D*n k)*q L ≥ q (n (k+1)) := by
-    rw [← q_add]
-    exact q_anti h.le
-  have htwo : (L:ℝ)*q L < 1 := by
-    have hh : (L:ℝ) < 2^L := by exact_mod_cast L.lt_two_pow_self
-    have h' := mul_lt_mul_of_pos_right hh (q_pos L)
-    have hq₀ := q_twopow 0 L (Nat.zero_le _)
-    rw [Nat.sub_zero, show q 0 = 1 by simp [q]] at hq₀
-    rwa [mul_comm (2^L) (q L), hq₀] at h'
-  have h' := mul_le_mul_of_nonneg_left hpow (show (0:ℝ) ≤ L by positivity)
-  exact (calc
-    q (D*n k) ≤ (L:ℝ)*q (n (k+1)) := hq
-    _ ≤ q (D*n k) * ((L:ℝ)*q L) := by nlinarith only [h']
-    _ < q (D*n k) := mul_lt_of_lt_one_right (q_pos _) htwo
-  ).false
-
+  have hpow : q (n (k+1)) ≤ q (D*n k)*q L := by rw [← q_add]; exact q_anti h.le
+  nlinarith [le_mul_of_one_le_right (q_pos (D*n k)).le habs,
+    mul_le_mul_of_nonneg_left hpow (L.cast_nonneg (α := ℝ)),
+    mul_lt_mul_of_pos_left (lt_one L) (q_pos (D*n k))]
 private lemma nearby_digit (n : ℕ → ℕ) (hn : StrictMono n) {D L k₀ : ℕ}
     (hb : ∀ k ≥ k₀, n (k+1) ≤ D*n k+L) (x : ℕ) (hx : n k₀ ≤ x) :
     ∃ i, x < n i ∧ n i ≤ D*x+L := by
@@ -526,10 +457,8 @@ private lemma stage (n : ℕ → ℕ) (hn : StrictMono n) (P : ℤ[X])
         (Fin.castOrderIso hD'.symm).toEquiv.sum_comp _
       _ = _ := by
         simpa [t', Fin.sum_univ_castSucc,wgt] using congrArg (·+n j) ht
-  have hci : 0 < cf P i₀ := hlead
-  refine finite_carry (cf P) (wt n) B L (n k) R i₀ hBBC hLC ?_ ?_ ?_ ?_ hci ?_
-  · rw [← eval_terms]
-    exact hL k
+
+  refine finite_carry (cf P) (wt n) B L (n k) R i₀ hBBC hLC (eval_terms P n k ▸ hL k) ?_ ?_ ?_ hlead ?_
   · intro i hi
     have hh := havoid (wt n i) (mem_image.2 ⟨i,mem_univ _,rfl⟩)
     omega
@@ -555,17 +484,10 @@ private lemma stage (n : ℕ → ℕ) (hn : StrictMono n) (P : ℤ[X])
 private lemma positive_polynomial (x : ℝ) (hx : IsAlgebraic ℤ x) :
     ∃ P : ℤ[X], P ≠ 0 ∧ 0 < P.natDegree ∧ 0 < P.leadingCoeff ∧ aeval x P = 0 := by
   obtain ⟨P,hP,he⟩ := hx
-  have hd : 0 < P.natDegree := by
-    by_contra! h
-    have heq := eq_C_of_natDegree_eq_zero (Nat.eq_zero_of_le_zero h)
-    rw [heq] at he
-    have hcoeff : P.coeff 0 = 0 := by simpa using he
-    exact hP (heq.trans (by rw [hcoeff,C_0]))
-  have hlead := leadingCoeff_ne_zero.mpr hP
-  by_cases h : 0 < P.leadingCoeff
-  · exact ⟨P,hP,hd,h,he⟩
-  exact ⟨-P, neg_ne_zero.mpr hP, by simpa using hd, by simpa using (show P.leadingCoeff < 0 by omega),
-    by simp [he]⟩
+  have hd := natDegree_pos_of_aeval_root hP he (by simp)
+  rcases (leadingCoeff_ne_zero.2 hP).lt_or_gt with h|h
+  · exact ⟨-P, neg_ne_zero.2 hP, by simpa using hd, by simpa using h, by simp [he]⟩
+  exact ⟨P,hP,hd,h,he⟩
 
 end
 
@@ -577,18 +499,13 @@ theorem solution (n : ℕ → ℕ) (hn : StrictMono n)
       (fun k => (n k / (k.succ : ℝ)^t).toEReal) = ⊤) :
     Transcendental ℚ (∑' k, (1 : ℝ) / 2 ^ n k) := by
   intro hcon
-  have hq : (∑' k, q (n k)) = ∑' k, (1:ℝ)/2^n k := by
-    simp [q]
-  rw [← hq] at hcon
-  have hx : IsAlgebraic ℚ (1 + ∑' k, q (n k)) :=
-    (isAlgebraic_one (R := ℚ) (A := ℝ)).add hcon
-  obtain ⟨P,hP,hD,hlead,he⟩ :=
-    positive_polynomial _ ((IsFractionRing.isAlgebraic_iff ℤ ℚ ℝ).2 hx)
+  obtain ⟨P,hP,hD,hlead,he⟩ := positive_polynomial _ ((IsFractionRing.isAlgebraic_iff ℤ ℚ ℝ).2
+    (isAlgebraic_one.add (by simpa [q] using hcon) : IsAlgebraic ℚ (1 + ∑' k, q (n k))))
   obtain ⟨L,hL⟩ := poly_error P n hn he
   obtain ⟨k₀,hk₀⟩ := exponent_bound n hn P hP L hL
-  exact stage n hn P hD hlead L k₀ hL hk₀ (fun A t ht => large_exponent h A t ht)
+  exact stage n hn P hD hlead L k₀ hL hk₀ (large_exponent h)
 
 end OMA247
 
-theorem OMA.solution : type_of% @Erdos247.erdos_247.variants.strong_condition := by
-  exact OMA247.solution
+theorem OMA.solution : type_of% @Erdos247.erdos_247.variants.strong_condition :=
+  OMA247.solution
