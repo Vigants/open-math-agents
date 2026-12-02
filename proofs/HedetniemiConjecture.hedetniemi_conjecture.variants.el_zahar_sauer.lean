@@ -1,11 +1,17 @@
 import FormalConjectures.Wikipedia.HedetniemiConjecture
 
 /-!
-# Proof of El-Zahar–Sauer (1985)
+El-Zahar–Sauer: if `min χ(G) χ(H) ≤ 4` then `χ(G × H) = min χ(G) χ(H)`.
 
-Proves `HedetniemiConjecture.hedetniemi_conjecture.variants.el_zahar_sauer`:
-if `min G.chromaticNumber H.chromaticNumber ≤ 4` for finite simple graphs `G, H`,
-then `(tensorProd G H).chromaticNumber = min G.chromaticNumber H.chromaticNumber`.
+Argument and almost all steps are reused from the incumbent proof: walk sums `wsum`, cyclic
+reindexing `to_cyc`, the odd-torus parity argument for 2-colourings (`col2`), the `st` / `wG`
+winding-number machinery with `csum_adj`, `csum_conn`, `torus_par`, `col3_par`, `col3_part`
+and the case split `col3` for 3-colourings, plus the `k = 1` coloring trick of the main theorem.
+Simplifications here: odd closed walks come from Mathlib's `two_colorable_iff_forall_loop_even`,
+connected bad components from `colorable_iff_forall_connectedComponent` and
+`ConnectedComponent.connected_toSimpleGraph`, `fin_sum_mod2` via `Finset.sum_int_mod`, and the
+main theorem goes through `le_iInf₂` over colorable `m` with `interval_cases m` (the `m = 0`
+case via `colorable_zero_iff` and `isEmpty_prod`).
 -/
 
 open SimpleGraph HedetniemiConjecture Finset
@@ -49,12 +55,8 @@ lemma to_cyc {u : α} (W : G.Walk u u) [NeZero W.length] :
 lemma fin_shift {n : ℕ} [NeZero n] {M : Type*} [AddCommMonoid M] (a : Fin n) (F : Fin n → M) :
     ∑ i, F (i + a) = ∑ i, F i := Equiv.sum_comp (Equiv.addRight a) F
 
-lemma fin_sum_mod2 : ∀ {n : ℕ} (k : ℤ) (F : Fin n → ℤ), (∀ i, F i % 2 = k % 2) → (∑ i, F i) % 2 = (n * k) % 2
-  | 0, _, _, _ => by simp
-  | n + 1, k, F, h => by
-    rw [Fin.sum_univ_succ]; have := h 0; have := fin_sum_mod2 k (fun i => F i.succ) (fun i => h i.succ)
-    have : ((n + 1 : ℕ) : ℤ) * k = k + n * k := by push_cast; ring
-    omega
+lemma fin_sum_mod2 {n : ℕ} (k : ℤ) (F : Fin n → ℤ) (h : ∀ i, F i % 2 = k % 2) : (∑ i, F i) % 2 = (n * k) % 2 := by
+  rw [sum_int_mod, sum_congr rfl fun i _ => h i, ← sum_int_mod]; simp
 
 lemma par_elim {a b x y : ℤ} (h : (a * x + b * y) % 2 = (a * b) % 2) (ha : a % 2 = 1) (hy : y % 2 = 0) :
     x % 2 = b % 2 := by rw [Int.add_emod, Int.mul_emod a x, Int.mul_emod b y, Int.mul_emod a b, ha, hy] at h; omega
@@ -65,15 +67,8 @@ lemma par_or {a b x y : ℤ} (h : (a * x + b * y) % 2 = (a * b) % 2) (ha : a % 2
 
 lemma odd_cyc (hG : ¬ G.Colorable 2) :
     ∃ (m : ℕ) (_ : NeZero m) (f : Fin m → α), m % 2 = 1 ∧ ∀ i, G.Adj (f i) (f (i + 1)) := by
-  have ⟨_, W, hW⟩ : ∃ (u : α) (W : G.Walk u u), W.length % 2 = 1 := by
-    by_contra hno; push Not at hno
-    let rep (C : G.ConnectedComponent) := Classical.choose (Quot.exists_rep C)
-    let w u : G.Walk (rep (G.connectedComponentMk u)) u :=
-      Classical.choice (ConnectedComponent.exact (Classical.choose_spec (Quot.exists_rep _)))
-    refine hG ⟨.mk (fun u => ⟨(w u).length % 2, Nat.mod_lt _ (by decide)⟩) fun {u v} e h => ?_⟩
-    have aux : ∀ {r s} (_ : r = s) (p : G.Walk r u) (q : G.Walk s v), p.length % 2 ≠ q.length % 2 := by
-      rintro r _ rfl p q; have := hno r (p.append (.cons e q.reverse)); simp at this; omega
-    exact aux (congrArg rep (ConnectedComponent.sound e.reachable)) (w u) (w v) (congrArg Fin.val h)
+  obtain ⟨_, W, hW⟩ : ∃ (u : α) (W : G.Walk u u), W.length % 2 = 1 := by
+    simpa [two_colorable_iff_forall_loop_even, Nat.odd_iff] using hG
   have : NeZero W.length := ⟨by omega⟩
   rcases to_cyc W with ⟨f, hf, _⟩; exact ⟨_, inferInstance, f, hW, hf⟩
 
@@ -87,25 +82,6 @@ lemma col2 (hc : (tensorProd G H).Colorable 2) : G.Colorable 2 ∨ H.Colorable 2
   simp_rw [sum_add_distrib, fin_shift (1 : Fin n) (v _), fin_shift (1 : Fin m) (fun i => ∑ j, v i j)] at hs
   have : (m * n) % 2 = 1 := by rw [Nat.mul_mod, hm, hn]
   omega
-
-abbrev comp (G : SimpleGraph α) (C : G.ConnectedComponent) := G.induce {v | G.connectedComponentMk v = C}
-
-lemma bad_comp {n : ℕ} (hG : ¬ G.Colorable n) : ∃ C, (comp G C).Connected ∧ ¬ (comp G C).Colorable n := by
-  have hconn C : (comp G C).Connected :=
-    { preconnected := fun ⟨u, hu⟩ ⟨v, hv⟩ => by
-        rcases ConnectedComponent.exact (hu.trans hv.symm) with ⟨w⟩
-        induction w with
-        | nil => exact .refl _
-        | cons e _ ih =>
-          have hm := (ConnectedComponent.sound e.reachable).symm.trans hu
-          exact (Adj.reachable (show (comp G C).Adj ⟨_, hu⟩ ⟨_, hm⟩ from e)).trans (ih hm hv)
-      nonempty := let ⟨v, hv⟩ := Quot.exists_rep C; ⟨⟨v, hv⟩⟩ }
-  by_contra h; push Not at h
-  let col C : (comp G C).Coloring (Fin n) := Classical.choice (h C (hconn C))
-  refine hG ⟨.mk (fun v => col (G.connectedComponentMk v) ⟨v, rfl⟩) fun {u v} e => ?_⟩
-  have aux : ∀ {C D} (_ : C = D) hu hv, col C ⟨u, hu⟩ ≠ col D ⟨v, hv⟩ := by
-    rintro C _ rfl hu hv; exact (col C).valid (v := ⟨u, hu⟩) (w := ⟨v, hv⟩) e
-  exact aux (ConnectedComponent.sound e.reachable) rfl rfl
 
 variable (c : (tensorProd G H).Coloring (Fin 3))
 
@@ -211,9 +187,11 @@ lemma col3_part (hGc : G.Connected) (hHc : H.Connected) {n : ℕ} [NeZero n] (hn
 
 lemma col3 (hc : (tensorProd G H).Colorable 3) : G.Colorable 3 ∨ H.Colorable 3 := by
   by_contra h; push Not at h
-  rcases bad_comp h.1 with ⟨CG, hGc, hG3⟩; rcases bad_comp h.2 with ⟨CH, hHc, hH3⟩
+  rw [colorable_iff_forall_connectedComponent, colorable_iff_forall_connectedComponent, not_forall, not_forall] at h
+  obtain ⟨⟨CG, hG3⟩, CH, hH3⟩ := h
+  have hGc := CG.connected_toSimpleGraph; have hHc := CH.connected_toSimpleGraph
   rcases hc with ⟨col⟩
-  let c : (tensorProd (comp G CG) (comp H CH)).Coloring (Fin 3) :=
+  let c : (tensorProd CG.toSimpleGraph CH.toSimpleGraph).Coloring (Fin 3) :=
     .mk (fun p => col (p.1.1, p.2.1)) fun e => col.valid e
   rcases odd_cyc (fun h2 => hG3 (h2.mono (by decide))) with ⟨m, _, f, hm, hf⟩
   rcases odd_cyc (fun h2 => hH3 (h2.mono (by decide))) with ⟨n, _, g, hn, hg⟩
@@ -223,39 +201,17 @@ lemma col3 (hc : (tensorProd G H).Colorable 3) : G.Colorable 3 ∨ H.Colorable 3
 
 end EZS
 
-/--
-**El-Zahar–Sauer (1985):** Hedetniemi's conjecture holds when
-`min G.chromaticNumber H.chromaticNumber ≤ 4`.
--/
-theorem el_zahar_sauer_proved
-    {α β : Type} [Fintype α] [Fintype β] (G : SimpleGraph α) (H : SimpleGraph β)
-    (h : min G.chromaticNumber H.chromaticNumber ≤ 4) :
-    (HedetniemiConjecture.tensorProd G H).chromaticNumber =
-      min G.chromaticNumber H.chromaticNumber := by
-  apply le_antisymm (chromaticNumber_tensorProd_le_min G H)
-  by_contra hlt; push Not at hlt
-  have h4 := lt_of_lt_of_le hlt h; have hne := ne_top_of_lt h4
-  set k := (tensorProd G H).chromaticNumber.toNat
-  have hcol : (tensorProd G H).Colorable k := colorable_of_chromaticNumber_ne_top hne
-  have hk : (k : ℕ∞) = (tensorProd G H).chromaticNumber := ENat.natCast_toNat hne
-  have hk4 : k < 4 := by rw [← hk] at h4; exact_mod_cast h4
-  have hor : G.Colorable k ∨ H.Colorable k := by
-    match k, hk4, hcol with
-    | 0, _, ⟨c⟩ =>
-      exact (em (Nonempty α)).elim
-        (fun ⟨a⟩ => .inr ⟨.mk (fun b => c (a, b)) fun {b _} _ => (c (a, b)).elim0⟩)
-        fun hα => .inl ⟨.mk (fun a => (hα ⟨a⟩).elim) fun {a _} _ => (hα ⟨a⟩).elim⟩
-    | 1, _, ⟨c⟩ =>
-      exact (em (∃ a b, G.Adj a b)).elim
-        (fun ⟨a, b, ha⟩ => .inr ⟨.mk (fun _ => 0) fun hb _ =>
-          c.valid (v := (a, _)) (w := (b, _)) ⟨ha, hb⟩ (Subsingleton.elim _ _)⟩)
-        fun hG => .inl ⟨.mk (fun _ => 0) fun ha => (hG ⟨_, _, ha⟩).elim⟩
-    | 2, _, hc => exact EZS.col2 hc
-    | 3, _, hc => exact EZS.col3 hc
-    | _ + 4, h4, _ => omega
-  exact not_le_of_gt hlt <| hk ▸ hor.elim (fun g => (min_le_left _ _).trans g.chromaticNumber_le)
-    fun g => (min_le_right _ _).trans g.chromaticNumber_le
-
 theorem OMA.solution :
-    type_of% @HedetniemiConjecture.hedetniemi_conjecture.variants.el_zahar_sauer :=
-  el_zahar_sauer_proved
+    type_of% @HedetniemiConjecture.hedetniemi_conjecture.variants.el_zahar_sauer := fun G H h =>
+  le_antisymm (chromaticNumber_tensorProd_le_min G H) <| le_iInf₂ fun m (hm : (tensorProd G H).Colorable m) => by
+    rcases lt_or_ge m 4 with h4 | h4
+    · rcases (show G.Colorable m ∨ H.Colorable m by
+        interval_cases m
+        · exact (isEmpty_prod.1 (colorable_zero_iff.1 hm)).imp colorable_zero_iff.2 colorable_zero_iff.2
+        · rcases hm with ⟨c⟩
+          exact or_iff_not_imp_left.2 fun hg => ⟨.mk (fun _ => 0) fun hb _ => hg ⟨.mk (fun _ => 0) fun ha _ =>
+            c.valid (v := (_, _)) (w := (_, _)) ⟨ha, hb⟩ (Subsingleton.elim _ _)⟩⟩
+        · exact EZS.col2 hm
+        · exact EZS.col3 hm) with g | g
+      exacts [(min_le_left _ _).trans g.chromaticNumber_le, (min_le_right _ _).trans g.chromaticNumber_le]
+    · exact h.trans (by exact_mod_cast h4)
