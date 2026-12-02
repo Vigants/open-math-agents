@@ -4,8 +4,13 @@ import Mathlib.NumberTheory.SumPrimeReciprocals
 /-!
 The three-factor case of Erdős Problem 121. The original solution is credited to @skhakim.
 
-One fixed finite set of large primes controls the prime divisor counts of integers and
-their balanced factors. A square triple would force one such factorization.
+Proof and all its structure (prime mass set, second-moment bound on prime divisor counts,
+removal of small integers, large square divisors, atypical integers and products of
+balanced factors, the factorization argument for square triples, bounds on F) are reused
+from the incumbent proof. Shortenings: the squarefree decomposition uses Mathlib's
+Nat.sq_mul_squarefree_of_pos instead of a custom induction; the flag product lemma is
+stated with lcm (covering the diagonal and coprime cases at once); the final counting
+uses card_le_card_sdiff_add_card.
 -/
 
 namespace Erdos121Three
@@ -45,12 +50,8 @@ private lemma div_sub_one_le (X : ℕ) {p : ℕ} (hp : 0 < p) :
   rw [sub_le_iff_le_add, div_le_iff₀ (by exact_mod_cast hp : (0 : ℝ) < p)]
   exact_mod_cast h.le
 
-private lemma flag_mul {p q n : ℕ} (h : p.Coprime q) :
-    flag p n * flag q n = flag (p * q) n := by
-  have hd : p * q ∣ n ↔ p ∣ n ∧ q ∣ n :=
-    ⟨fun hn => ⟨dvd_trans (dvd_mul_right p q) hn, dvd_trans (dvd_mul_left q p) hn⟩,
-      fun hn => h.mul_dvd_of_dvd_of_dvd hn.1 hn.2⟩
-  by_cases hp : p ∣ n <;> by_cases hq : q ∣ n <;> simp [flag, hd, hp, hq]
+private lemma flag_mul {p q n : ℕ} : flag p n * flag q n = flag (p.lcm q) n := by
+  by_cases hp : p ∣ n <;> by_cases hq : q ∣ n <;> simp [flag, Nat.lcm_dvd_iff, hp, hq]
 
 -- The first two moments reduce to counts of multiples of primes and pairs of primes.
 private lemma variance (P : Finset ℕ) (hP : ∀ p ∈ P, p.Prime) (X : ℕ) (hX : P.card ≤ X) :
@@ -73,14 +74,12 @@ private lemma variance (P : Finset ℕ) (hP : ∀ p ∈ P, p.Prime) (X : ℕ) (h
       _ ≤ ∑ p ∈ P, ∑ q ∈ P,
           ((if p = q then (X : ℝ) / p else 0) + (X : ℝ) * (1 / (p : ℝ)) * (1 / (q : ℝ))) := by
         refine sum_le_sum fun p hp => sum_le_sum fun q hq => ?_
+        simp only [flag_mul, sum_flags]
         by_cases hpq : p = q
         · subst q
-          have heq (n : ℕ) : flag p n * flag p n = flag p n := by
-            by_cases hd : p ∣ n <;> simp [flag, hd]
-          simp only [heq, sum_flags]
+          simp only [Nat.lcm_self]
           exact Nat.cast_div_le.trans (le_add_of_nonneg_right (by positivity))
-        · simp only [flag_mul ((Nat.coprime_primes (hP p hp) (hP q hq)).2 hpq),
-            sum_flags, hpq, if_false, zero_add]
+        · simp only [((Nat.coprime_primes (hP p hp) (hP q hq)).2 hpq).lcm_eq_mul, hpq, if_false, zero_add]
           convert (Nat.cast_div_le : ((X / (p * q) : ℕ) : ℝ) ≤ _) using 1
           push_cast
           ring
@@ -154,25 +153,6 @@ private lemma not_large_square {T N n j : ℕ} (hn : n ∈ Ioc 0 N)
   exact h (mem_biUnion.mpr ⟨j - 1, mem_Ico.mpr (by omega),
     mem_filter.mpr ⟨hn, by simpa only [show j - 1 + 1 = j by omega] using hd⟩⟩)
 
-private lemma squarefree_part (n : ℕ) (hn : 0 < n) :
-    ∃ a r : ℕ, Squarefree a ∧ n = a * r ^ 2 := by
-  induction n using Nat.strong_induction_on with
-  | h n ih =>
-    by_cases hs : Squarefree n
-    · exact ⟨n, 1, hs, by simp⟩
-    · rw [Nat.squarefree_iff_prime_squarefree] at hs
-      push Not at hs
-      obtain ⟨p, hp, m, hm⟩ := hs
-      have hm₀ : 0 < m := by
-        by_contra! h
-        have : m = 0 := by omega
-        simp_all
-      have hle : 2 * m ≤ n := by
-        rw [hm]
-        exact Nat.mul_le_mul_right _ (by nlinarith [hp.two_le])
-      obtain ⟨a, r, ha, hr⟩ := ih m (by omega) hm₀
-      exact ⟨a, p * r, ha, by rw [hm, hr]; ring⟩
-
 -- Each prime in a square product of three squarefree parts occurs in zero or two parts.
 private lemma split_squarefree {a b c r s t : ℕ} (ha : Squarefree a) (hb : Squarefree b)
     (hc : Squarefree c) (hr : 0 < r) (hs : 0 < s) (ht : 0 < t)
@@ -207,15 +187,10 @@ private lemma core_bounds {T N n : ℕ} (hn : n ∈ Ioc 0 N) (hlo : N ≤ T * n)
     (hb : n ∉ largeSquares T N) :
     ∃ a r : ℕ, Squarefree a ∧ 0 < r ∧ n = a * r ^ 2 ∧ a ≤ N ∧ N ≤ (T * T ^ 2) * a := by
   obtain ⟨hn₀, hnN⟩ := mem_Ioc.mp hn
-  obtain ⟨a, r, ha, h⟩ := squarefree_part n hn₀
-  have hr : 0 < r := by
-    by_contra! hr
-    have : r = 0 := by omega
-    simp_all
-  have hrT : r ≤ T := le_of_not_gt fun hgt =>
-    not_large_square hn hb hgt ⟨a, h.trans (mul_comm _ _)⟩
-  refine ⟨a, r, ha, hr, h, (Nat.le_of_dvd hn₀ ⟨_, h⟩).trans hnN, hlo.trans ?_⟩
-  rw [h, show T * T ^ 2 * a = T * (a * T ^ 2) by ring]
+  obtain ⟨a, r, -, hr, h, ha⟩ := Nat.sq_mul_squarefree_of_pos hn₀
+  have hrT : r ≤ T := le_of_not_gt fun hgt => not_large_square hn hb hgt (Dvd.intro _ h)
+  refine ⟨a, r, ha, hr, by rw [← h, mul_comm], (Nat.le_of_dvd hn₀ (Dvd.intro_left _ h)).trans hnN, hlo.trans ?_⟩
+  rw [← h, show T * T ^ 2 * a = T * (T ^ 2 * a) by ring]
   gcongr
 
 private lemma balanced_of_square {T N x y z : ℕ}
@@ -369,13 +344,10 @@ theorem OMA.solution : type_of% @Erdos121.erdos_121.variants.three := by
       exact mem_products hP hH hd he ga.1 ga.2.2.1 ga.2.2.2.1
     exact ga.2.2.2.2 hmem
   obtain ⟨hA, hF⟩ := bounds_F (sdiff_subset (s := Ioc 0 N) (t := B)) hfree
-  have hcover : Ioc 0 N ⊆ A ∪ B := by
-    intro n hn
-    simp [A, hn]
-  have hcard : (N : ℝ) ≤ (A.card : ℝ) + (B.card : ℝ) := by
-    exact_mod_cast (by simpa [Nat.card_Ioc] using (card_le_card hcover).trans (card_union_le A B) :
-      N ≤ A.card + B.card)
-  have hB : (B.card : ℝ) ≤ (B₁.card : ℝ) + (B₂.card : ℝ) + (B₃.card : ℝ) + (B₄.card : ℝ) := by
+  have hcard : (N : ℝ) ≤ A.card + B.card := by
+    exact_mod_cast (by simpa [Nat.card_Ioc] using
+      (card_le_card_sdiff_add_card : (Ioc 0 N).card ≤ A.card + B.card) : N ≤ A.card + B.card)
+  have hB : (B.card : ℝ) ≤ B₁.card + B₂.card + B₃.card + B₄.card := by
     exact_mod_cast (show B.card ≤ B₁.card + B₂.card + B₃.card + B₄.card from by
       dsimp only [B]
       have := card_union_le (B₁ ∪ B₂ ∪ B₃) B₄
