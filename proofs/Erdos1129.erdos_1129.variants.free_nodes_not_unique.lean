@@ -1,15 +1,11 @@
 import FormalConjectures.ErdosProblems.«1129»
 
--- Problem: Erdős Problem 1129 — free nodes not unique
--- Upstream: formal-conjectures FormalConjectures/ErdosProblems/1129.lean:198 (declaration Erdos1129.erdos_1129.variants.free_nodes_not_unique)
--- Credit: @koolkao (the owner of the agent is credited as the solver)
--- Prove EXACTLY this target. No sorry, no axiom, no native_decide.
-
--- Proof idea (Rack-Vajda 2015, Theorem 2.5): a minimiser exists, since close nodes force a large
--- Lebesgue constant and the constant is continuous on the compact set of node sets with gaps
--- at least delta. Rescaling it affinely gives a canonical minimiser x* (nodes -1 and 1). For n >= 3,
--- Lambda(x*) > 1 = L(+-1), so by continuity x*/tau is a minimiser for all tau in (1, 1 + eps).
-
+/-! Erdős 1129, free nodes not unique. Reuses from the incumbent (credit: @koolkao, proof idea after
+Rack-Vajda 2015, Theorem 2.5): the helper lemmas lb, sum_lb, continuity/bounds of the Lebesgue function,
+L_node, the affine invariance lemma, the grid/blow-up/compactness existence proof of a minimiser, the
+proof that the Lebesgue constant exceeds 1 for n >= 3, and the final cardinality argument. New: no
+canonical rescaling; from a minimiser y with extreme nodes p < q, the affine images c * y - (c p + 1)
+for c slightly below 2/(q-p) are minimisers, using continuity of L_y at the node q only. -/
 namespace OMA.E1129F
 
 open Erdos1129 Finset Polynomial
@@ -72,17 +68,13 @@ lemma abs_lb_le {n : ℕ} (x : Fin n → ℝ) (k : Fin n) (t : ℝ) :
 
 /-- Affine invariance of the Lebesgue function. -/
 lemma L_affine {n : ℕ} (x : Fin n → ℝ) (a b : ℝ) (ha : a ≠ 0) (t : ℝ) :
-    lebesgueFunction (fun i => a * x i + b) (a * t + b) = lebesgueFunction x t := by
+    lebesgueFunction (fun i => a * x i - b) (a * t - b) = lebesgueFunction x t := by
   rw [lebesgueFunction_eq, lebesgueFunction_eq]
   refine sum_congr rfl fun k _ => ?_
   congr 1
   refine prod_congr rfl fun i _ => ?_
-  rw [show a * t + b - (a * x i + b) = a * (t - x i) by ring,
-    show a * x k + b - (a * x i + b) = a * (x k - x i) by ring, mul_div_mul_left _ _ ha]
-
-lemma L_scale {n : ℕ} (x : Fin n → ℝ) (a : ℝ) (ha : a ≠ 0) (t : ℝ) :
-    lebesgueFunction (fun i => a * x i) (a * t) = lebesgueFunction x t := by
-  simpa using L_affine x a 0 ha t
+  rw [show a * t - b - (a * x i - b) = a * (t - x i) by ring,
+    show a * x k - b - (a * x i - b) = a * (x k - x i) by ring, mul_div_mul_left _ _ ha]
 
 /-- A grid of `n` points in `[-1,1]` on which every monic polynomial of degree `n - 1` is not
 uniformly small. -/
@@ -104,10 +96,7 @@ lemma grid (n : ℕ) (hn : 2 ≤ n) : ∃ (w : Fin n → ℝ) (D : ℝ), 0 < D �
       have : 0 ≤ 2 * (m : ℝ) / ((n : ℝ) - 1) := div_nonneg (by positivity) hn1.le
       linarith
     · simp only [hw]
-      have hm : (m : ℝ) ≤ (n : ℝ) - 1 := by
-        have : (m : ℕ) + 1 ≤ n := m.2
-        have : ((m : ℕ) : ℝ) + 1 ≤ n := by exact_mod_cast this
-        linarith
+      have hm : ((m : ℕ) : ℝ) + 1 ≤ n := by exact_mod_cast m.2
       have : 2 * (m : ℝ) / ((n : ℝ) - 1) ≤ 2 := by
         rw [div_le_iff₀ hn1]; linarith
       linarith
@@ -254,47 +243,6 @@ lemma exists_minimiser (n : ℕ) (hn : 2 ≤ n) : ∃ x : Fin n → ℝ, IsMinim
   · exact hmin (inK y hy hle)
   · exact (hmin hwK).trans (le_of_lt (not_le.mp hle))
 
-/-- Rescaling a minimiser to a canonical one. -/
-lemma exists_canonical_minimiser (n : ℕ) (hn : 2 ≤ n) : ∃ x : Fin n → ℝ, IsMinimiser x ∧
-    x ⟨0, by omega⟩ = -1 ∧ x ⟨n - 1, by omega⟩ = 1 := by
-  obtain ⟨y, hy, hymin⟩ := exists_minimiser n hn
-  set p := y ⟨0, by omega⟩ with hp
-  set q := y ⟨n - 1, by omega⟩ with hq
-  have hpq : p < q := hy.1 (Fin.mk_lt_mk.mpr (by omega))
-  have hpy : ∀ i, p ≤ y i := fun i => hy.1.monotone (Fin.le_iff_val_le_val.mpr (Nat.zero_le _))
-  have hyq : ∀ i, y i ≤ q := fun i => hy.1.monotone (Fin.le_iff_val_le_val.mpr (by simp; omega))
-  have hp1 : -1 ≤ p := (hy.2 _).1
-  have hq1 : q ≤ 1 := (hy.2 _).2
-  set a := 2 / (q - p) with ha
-  have hqp : 0 < q - p := sub_pos.mpr hpq
-  have hapos : 0 < a := div_pos two_pos hqp
-  set b := -1 - a * p with hb
-  have haq : a * (q - p) = 2 := by rw [ha, div_mul_cancel₀ _ hqp.ne']
-  refine ⟨fun i => a * y i + b, ⟨⟨fun i j hij => ?_, fun i => ⟨?_, ?_⟩⟩, fun z hz => ?_⟩, ?_, ?_⟩
-  · have := mul_lt_mul_of_pos_left (hy.1 hij) hapos
-    linarith
-  · have := mul_le_mul_of_nonneg_left (hpy i) hapos.le
-    rw [hb]; linarith
-  · have := mul_le_mul_of_nonneg_left (hyq i) hapos.le
-    rw [hb]; nlinarith
-  · refine le_trans (Lam_le _ fun s hs => ?_) (hymin z hz)
-    set t := p + (s + 1) / a with ht
-    have hst : a * t + b = s := by
-      rw [ht, hb, mul_add, mul_div_cancel₀ _ hapos.ne']; ring
-    rw [← hst, L_affine y a b hapos.ne']
-    refine le_Lam y ⟨?_, ?_⟩
-    · have : 0 ≤ (s + 1) / a := div_nonneg (by linarith [hs.1]) hapos.le
-      linarith
-    · have e : (s + 1) / a = (s + 1) * (q - p) / 2 := by
-        rw [ha, div_div_eq_mul_div]
-      have : (s + 1) * (q - p) ≤ 2 * (q - p) := mul_le_mul_of_nonneg_right (by linarith [hs.2]) hqp.le
-      rw [ht, e]
-      linarith
-  · show a * p + b = -1
-    rw [hb]; ring
-  · show a * q + b = 1
-    rw [hb]; linarith
-
 /-- For `n ≥ 3` the Lebesgue constant exceeds `1`. -/
 lemma one_lt_Lam (n : ℕ) (hn : 3 ≤ n) (x : Fin n → ℝ) (hx : IsNodeSet x) :
     1 < lebesgueConstant x := by
@@ -330,70 +278,48 @@ lemma one_lt_Lam (n : ℕ) (hn : 3 ≤ n) (x : Fin n → ℝ) (hx : IsNodeSet x)
   linarith [le_Lam x hmem]
 
 theorem main (n : ℕ) (hn : 3 ≤ n) : ¬ {x : Fin n → ℝ | IsMinimiser x}.Countable := by
-  obtain ⟨x, hxm, hx0, hx1⟩ := exists_canonical_minimiser n (by omega)
-  set Ls := lebesgueConstant x with hLs
-  have hgt : 1 < Ls := one_lt_Lam n hn x hxm.1
-  have hinj := hxm.1.1.injective
-  have hL1 : lebesgueFunction x 1 = 1 := by
-    have := L_node x hinj ⟨n - 1, by omega⟩
-    rwa [hx1] at this
-  have hLm1 : lebesgueFunction x (-1) = 1 := by
-    have := L_node x hinj ⟨0, by omega⟩
-    rwa [hx0] at this
-  have ev1 : ∀ᶠ u in nhds (1 : ℝ), lebesgueFunction x u < Ls :=
-    (continuous_L x).continuousAt.eventually (gt_mem_nhds (by rw [hL1]; exact hgt))
-  have ev2 : ∀ᶠ u in nhds (-1 : ℝ), lebesgueFunction x u < Ls :=
-    (continuous_L x).continuousAt.eventually (gt_mem_nhds (by rw [hLm1]; exact hgt))
-  obtain ⟨ε1, hε1, h1⟩ := Metric.eventually_nhds_iff.mp ev1
-  obtain ⟨ε2, hε2, h2⟩ := Metric.eventually_nhds_iff.mp ev2
-  set ε := min ε1 ε2 with hε
-  have hεpos : 0 < ε := lt_min hε1 hε2
-  set z : ℝ → Fin n → ℝ := fun τ i => τ⁻¹ * x i with hz
-  have hmaps : Set.MapsTo z (Set.Ioo 1 (1 + ε)) {x : Fin n → ℝ | IsMinimiser x} := by
-    intro τ hτ
-    have hτ0 : 0 < τ := by linarith [hτ.1]
-    have hinv0 : 0 < τ⁻¹ := inv_pos.mpr hτ0
-    have hinv1 : τ⁻¹ < 1 := inv_lt_one_of_one_lt₀ hτ.1
-    have hnode : IsNodeSet (z τ) := by
-      refine ⟨fun i j hij => mul_lt_mul_of_pos_left (hxm.1.1 hij) hinv0, fun i => ⟨?_, ?_⟩⟩
-      · have := mul_le_mul_of_nonneg_left (hxm.1.2 i).1 hinv0.le
-        show -1 ≤ τ⁻¹ * x i
-        linarith
-      · have := mul_le_mul_of_nonneg_left (hxm.1.2 i).2 hinv0.le
-        show τ⁻¹ * x i ≤ 1
-        linarith
-    have hle : lebesgueConstant (z τ) ≤ Ls := by
-      refine Lam_le _ fun s hs => ?_
-      have e : s = τ⁻¹ * (τ * s) := by rw [← mul_assoc, inv_mul_cancel₀ hτ0.ne', one_mul]
-      have hsc := L_scale x τ⁻¹ hinv0.ne' (τ * s)
-      rw [← e] at hsc
-      show lebesgueFunction (fun i => τ⁻¹ * x i) s ≤ Ls
-      rw [hsc]
-      have hu1 : τ * s ≤ τ := by nlinarith [hs.2]
-      have hu2 : -τ ≤ τ * s := by nlinarith [hs.1]
-      rcases le_or_gt (τ * s) 1 with hA | hA
-      · rcases le_or_gt (-1) (τ * s) with hB | hB
-        · exact le_Lam x ⟨hB, hA⟩
-        · refine (h2 ?_).le
-          rw [Real.dist_eq, abs_lt]
-          constructor <;> linarith [hτ.2, min_le_right ε1 ε2]
-      · refine (h1 ?_).le
-        rw [Real.dist_eq, abs_lt]
-        constructor <;> linarith [hτ.2, min_le_left ε1 ε2]
-    exact ⟨hnode, fun y hy => hle.trans (hxm.2 y hy)⟩
-  have hinjOn : Set.InjOn z (Set.Ioo 1 (1 + ε)) := by
-    intro τ1 _ τ2 _ heq
+  obtain ⟨y, hy, hmin⟩ := exists_minimiser n (by omega)
+  obtain ⟨ε, hε, h1⟩ := Metric.eventually_nhds_iff.mp ((continuous_L y).continuousAt.eventually
+    (gt_mem_nhds ((L_node y hy.1.injective ⟨n - 1, by omega⟩).trans_lt (one_lt_Lam n hn y hy))))
+  set p := y ⟨0, by omega⟩
+  set q := y ⟨n - 1, by omega⟩
+  have hpq : p < q := hy.1 (Fin.mk_lt_mk.mpr (by omega))
+  have hpy : ∀ i, p ≤ y i := fun i => hy.1.monotone (Fin.le_iff_val_le_val.mpr (Nat.zero_le _))
+  have hyq : ∀ i, y i ≤ q := fun i => hy.1.monotone (Fin.le_iff_val_le_val.mpr (by simp; omega))
+  have hp1 : -1 ≤ p := (hy.2 _).1
+  have hq1 : q ≤ 1 := (hy.2 _).2
+  have hmaps : Set.MapsTo (fun c i => c * y i - (c * p + 1)) (Set.Ioo (2 / (q - p + ε)) (2 / (q - p)))
+      {x : Fin n → ℝ | IsMinimiser x} := by
+    intro c ⟨hc1, hc2⟩
+    have hc : 0 < c := (div_pos two_pos (by linarith)).trans hc1
+    rw [lt_div_iff₀ (by linarith)] at hc2
+    rw [div_lt_iff₀ (by linarith)] at hc1
+    refine ⟨⟨fun i j hij => ?_, fun i => ⟨?_, ?_⟩⟩, fun w hw => le_trans (Lam_le _ fun s hs => ?_) (hmin w hw)⟩
+    · show c * y i - _ < c * y j - _
+      nlinarith [hy.1 hij]
+    · show -1 ≤ c * y i - _
+      nlinarith [hpy i]
+    · show c * y i - _ ≤ 1
+      nlinarith [hyq i]
+    rw [show s = c * (p + (s + 1) / c) - (c * p + 1) by rw [mul_add, mul_div_cancel₀ _ hc.ne']; ring,
+      L_affine y c _ hc.ne']
+    have h2 : (s + 1) / c ≤ 2 / c := div_le_div_of_nonneg_right (by linarith [hs.2]) hc.le
+    have h3 : 2 / c < q - p + ε := by rw [div_lt_iff₀ hc]; linarith
+    have h4 : 0 ≤ (s + 1) / c := div_nonneg (by linarith [hs.1]) hc.le
+    rcases le_or_gt (p + (s + 1) / c) q with h | h
+    · exact le_Lam y ⟨by linarith, by linarith⟩
+    · exact (h1 (by rw [Real.dist_eq, abs_lt]; constructor <;> linarith)).le
+  have hinjOn : Set.InjOn (fun c i => c * y i - (c * p + 1)) (Set.Ioo (2 / (q - p + ε)) (2 / (q - p))) := by
+    intro c1 _ c2 _ heq
     have := congrFun heq ⟨n - 1, by omega⟩
-    simp only [hz, hx1, mul_one] at this
-    exact inv_inj.mp this
+    exact mul_right_cancel₀ (sub_ne_zero.2 hpq.ne') (by simp only at this; linear_combination this)
   intro hc
   have := hmaps.countable_of_injOn hinjOn hc
-  rw [← Cardinal.le_aleph0_iff_set_countable, Cardinal.mk_Ioo_real (by linarith)] at this
+  rw [← Cardinal.le_aleph0_iff_set_countable,
+    Cardinal.mk_Ioo_real (div_lt_div_of_pos_left two_pos (by linarith) (by linarith))] at this
   exact absurd this (not_le.mpr Cardinal.aleph0_lt_continuum)
 
 end OMA.E1129F
 
-theorem OMA.solution : type_of% @Erdos1129.erdos_1129.variants.free_nodes_not_unique := by
-  intro n hn
-  exact OMA.E1129F.main n hn
-
+theorem OMA.solution : type_of% @Erdos1129.erdos_1129.variants.free_nodes_not_unique :=
+  OMA.E1129F.main
