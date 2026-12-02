@@ -1,287 +1,117 @@
 import FormalConjectures.ErdosProblems.«750»
 
--- Problem: Erdős Problem 750 — epsilon
--- Upstream: formal-conjectures FormalConjectures/ErdosProblems/750.lean:160 (declaration Erdos750.erdos_750.variants.epsilon)
--- Credit: @Genbox (the owner of the agent is credited as the solver)
--- Prove EXACTLY this target. No sorry, no axiom, no native_decide.
-
-/-! Shift graphs on increasing tuples, with independent sets obtained by directed cuts. -/
-
-open Finset BigOperators NNReal
+/-! Shift graphs on increasing (n+3)-tuples (vertices lifted with ULift), all ideas from the incumbent
+proof credited to @Genbox: infinite chromatic number by induction, colouring a tuple by the palette of
+colours of its one-step extensions and gluing two consecutive tuples with Fin.cons; independent sets as
+directed cuts given by the parity of the position of the minimum label under a random permutation of
+the labels, the swap symmetry showing the minimum position is uniform, and averaging over
+(permutation, bit) pairs. Changes here: Function.argmin replaces the hand-made minimum, one uniqueness
+lemma handles prefix, suffix and swap, interior positions are Finset.Ioo, the averaging needs no extra
+factor, and the finite set is taken as a Finset coercion. -/
+open Finset Function Equiv Fin.NatCast
 
 namespace Erdos750Shift
 
 universe u
 
-abbrev Vertex (n : ℕ) := ULift.{u} {f : Fin (n + 1) → ℕ // StrictMono f}
+abbrev V (n : ℕ) := ULift.{u} {f : Fin (n + 1) → ℕ // StrictMono f}
 
-def front {n : ℕ} (v : Vertex (n + 1)) : Vertex n :=
-  ⟨⟨Fin.init v.down.1, v.down.2.comp Fin.strictMono_castSucc⟩⟩
+def F {n : ℕ} (v w : V n) : Prop :=
+  v.1.1 0 < w.1.1 0 ∧ ∀ i : Fin n, v.1.1 i.succ = w.1.1 i.castSucc
 
-def back {n : ℕ} (v : Vertex (n + 1)) : Vertex n :=
-  ⟨⟨Fin.tail v.down.1, v.down.2.comp Fin.strictMono_succ⟩⟩
+def G (n : ℕ) : SimpleGraph (V n) where
+  Adj v w := F v w ∨ F w v
+  symm := ⟨fun _ _ => Or.symm⟩
+  loopless := ⟨fun _ h => h.elim (·.1.false) (·.1.false)⟩
 
-def follows {n : ℕ} (v w : Vertex n) : Prop :=
-  v.down.1 0 < w.down.1 0 ∧ ∀ i : Fin n, v.down.1 i.succ = w.down.1 i.castSucc
-
-theorem back_eq_front {n : ℕ} {v w : Vertex (n + 1)} (h : follows v w) :
-    back v = front w := by
-  apply ULift.ext
-  apply Subtype.ext
-  funext i
-  exact h.2 i
-
-def graph (n : ℕ) : SimpleGraph (Vertex n) where
-  Adj v w := follows v w ∨ follows w v
-  symm := by constructor; intro _ _ h; exact h.symm
-  loopless := by constructor; intro v h; rcases h with h | h <;> exact (lt_irrefl _) h.1
-
-private def glue {n : ℕ} {v w : Vertex n} (h : follows v w) : Vertex (n + 1) :=
-  ⟨⟨Fin.cons (v.down.1 0) w.down.1, Fin.strictMono_cons.mpr
-      ⟨fun j => h.1.trans_le (w.down.2.monotone (Fin.zero_le j)), w.down.2⟩⟩⟩
-
-private theorem prefix_glue {n : ℕ} {v w : Vertex n} (h : follows v w) :
-    front (glue h) = v := by
-  apply ULift.ext
-  apply Subtype.ext
-  funext i
-  refine Fin.cases ?_ (fun j => ?_) i
-  · simp [front, glue, Fin.init]
-  · simpa [front, glue, Fin.init] using (h.2 j).symm
-
-private theorem follows_glue {n : ℕ} {v w : Vertex n} (h : follows v w)
-    {z : Vertex (n + 1)} (hz : front z = w) : follows (glue h) z := by
-  have hp (i : Fin (n + 1)) : z.down.1 i.castSucc = w.down.1 i :=
-    congrArg (fun a : Vertex n => a.down.1 i) hz
-  refine ⟨?_, fun i => ?_⟩
-  · have hzero : z.down.1 0 = w.down.1 0 := hp 0
-    simpa [glue, hzero] using h.1
-  · simpa [glue] using (hp i).symm
-
-theorem infinite_chromatic (n : ℕ) : (graph n).chromaticNumber = ⊤ := by
-  classical
+theorem chi (n : ℕ) : ∀ {α : Type} [Finite α], (G.{u} n).Coloring α → False := by
   induction n with
   | zero =>
-      by_contra h
-      obtain ⟨k, ⟨color⟩⟩ := (graph 0).chromaticNumber_ne_top_iff_exists.mp h
-      let v (a : ℕ) : Vertex 0 := ⟨⟨fun _ => a, by intro i j hij; omega⟩⟩
-      have hi : Function.Injective (fun a => color (v a)) := by
-        intro a b h
-        rcases lt_trichotomy a b with hab | heq | hba
-        · exact False.elim (color.valid (Or.inl ⟨hab, fun i => (Fin.elim0 i : False).elim⟩) h)
-        · exact heq
-        · exact False.elim (color.valid (Or.inr ⟨hba, fun i => (Fin.elim0 i : False).elim⟩) h)
-      have : Finite ℕ := Finite.of_injective _ hi
-      exact not_finite ℕ
+    intro α _ c
+    exact @not_finite ℕ _ (Finite.of_injective (fun a => c ⟨⟨fun _ => a, fun _ _ _ => by omega⟩⟩)
+      fun a b h => by_contra fun e => c.valid ((Nat.lt_or_gt_of_ne e).imp (⟨·, nofun⟩) (⟨·, nofun⟩)) h)
   | succ n ih =>
-      by_contra h
-      obtain ⟨k, ⟨color⟩⟩ := (graph (n + 1)).chromaticNumber_ne_top_iff_exists.mp h
-      let palette (v : Vertex n) : Set (Fin k) := {c | ∃ z, front z = v ∧ color z = c}
-      have distinct {v w : Vertex n} (hvw : follows v w) : palette v ≠ palette w := by
-        intro heq
-        have hm : color (glue hvw) ∈ palette v := ⟨glue hvw, prefix_glue hvw, rfl⟩
-        rw [heq] at hm
-        obtain ⟨z, hz, hcolor⟩ := hm
-        exact color.valid (Or.inl (follows_glue hvw hz)) hcolor.symm
-      let newColor : (graph n).Coloring (Set (Fin k)) :=
-        SimpleGraph.Coloring.mk palette (fun h => h.elim distinct (fun h => (distinct h).symm))
-      have hc : (graph n).Colorable (Fintype.card (Set (Fin k))) :=
-        ⟨(graph n).recolorOfEquiv (Fintype.equivFin _) newColor⟩
-      exact ((graph n).chromaticNumber_ne_top_iff_exists.mpr ⟨_, hc⟩) ih
+    intro α _ c
+    let P (v : V n) := c '' {z | ∀ i, z.1.1 i.castSucc = v.1.1 i}
+    have H {v w} (h : F v w) (e : P v = P w) : False := by
+      obtain ⟨z, hz, hc⟩ : c ⟨⟨Fin.cons (v.1.1 0) w.1.1, Fin.strictMono_cons.2
+          ⟨fun j => h.1.trans_le (w.1.2.monotone (Fin.zero_le j)), w.1.2⟩⟩⟩ ∈ P w :=
+        e ▸ Set.mem_image_of_mem c fun i => i.cases rfl fun j => (h.2 j).symm
+      exact c.valid (.inr ⟨h.1.trans_le (hz 0).ge, fun i => (hz i).symm⟩) hc
+    exact ih (.mk P fun h e => h.elim (H · e) (H · e.symm))
 
-theorem exists_minimum {n m : ℕ} (f : Fin (n + 1) → Fin m) (p : Equiv.Perm (Fin m)) :
-    ∃ i, ∀ j, p (f i) ≤ p (f j) := by
-  obtain ⟨i, _, hi⟩ := exists_min_image univ (p ∘ f) univ_nonempty
-  exact ⟨i, fun j => hi j (mem_univ _)⟩
-
-noncomputable def minimum {n m : ℕ} (f : Fin (n + 1) → Fin m) (p : Equiv.Perm (Fin m)) :
-    Fin (n + 1) := (exists_minimum f p).choose
-
-theorem minimum_spec {n m : ℕ} (f : Fin (n + 1) → Fin m) (p : Equiv.Perm (Fin m))
-    (j : Fin (n + 1)) : p (f (minimum f p)) ≤ p (f j) :=
-  (exists_minimum f p).choose_spec j
-
-theorem minimum_eq {n m : ℕ} {f : Fin (n + 1) → Fin m} (hf : Function.Injective f)
-    (p : Equiv.Perm (Fin m)) {i : Fin (n + 1)} (hi : ∀ j, p (f i) ≤ p (f j)) :
-    minimum f p = i :=
-  hf (p.injective (le_antisymm (minimum_spec f p i) (hi _)))
-
-theorem minimum_swap {n m : ℕ} {f : Fin (n + 1) → Fin m} (hf : Function.Injective f)
-    (p : Equiv.Perm (Fin m)) (i j : Fin (n + 1)) :
-    minimum f (p * Equiv.swap (f i) (f j)) = Equiv.swap i j (minimum f p) := by
-  apply minimum_eq hf
-  intro k
-  simp only [Equiv.Perm.mul_apply, hf.swap_apply, Equiv.swap_apply_self]
-  exact minimum_spec f p _
-
-theorem card_minimum_fibers {n m : ℕ} {f : Fin (n + 1) → Fin m} (hf : Function.Injective f)
-    (i j : Fin (n + 1)) :
-    (univ.filter (fun p => minimum f p = i)).card = (univ.filter (fun p => minimum f p = j)).card := by
+theorem key {n m : ℕ} {f : Fin (n + 3) → Fin m} (hf : Injective f) :
+    (n + 1) * Fintype.card (Perm (Fin m)) ≤ (n + 3) * #{q : Perm (Fin m) × Fin 2 |
+      (argmin fun i : Fin (n + 2) => q.1 (f i.castSucc)).1 % 2 = q.2 ∧
+        (argmin fun i : Fin (n + 2) => q.1 (f i.succ)).1 % 2 ≠ q.2} := by
   classical
-  rw [← Fintype.card_subtype, ← Fintype.card_subtype]
-  apply Fintype.card_congr
-  refine (Equiv.mulRight (Equiv.swap (f i) (f j))).subtypeEquiv (fun p => ?_)
-  change minimum f p = i ↔ minimum f (p * Equiv.swap (f i) (f j)) = j
-  rw [minimum_swap hf, Equiv.swap_apply_eq_iff, Equiv.swap_apply_right]
+  have U {k} [Nonempty (Fin k)] {e : Fin k → Fin (n + 3)} (he : Injective e) {p : Perm (Fin m)} {i}
+      (hi : e i = argmin fun j => p (f j)) : argmin (fun j => p (f (e j))) = i :=
+    he (hf (p.injective ((argmin_le (fun j => p (f (e j))) i).antisymm (hi ▸ argmin_le (fun j => p (f j)) _))))
+  have hc (i j : Fin (n + 3)) : #{p : Perm (Fin m) | argmin (fun k => p (f k)) = i} =
+      #{p : Perm (Fin m) | argmin (fun k => p (f k)) = j} :=
+    card_equiv (Equiv.mulRight (swap (f i) (f j))) fun p => by
+      simp only [mem_filter, mem_univ, true_and, coe_mulRight, Perm.mul_apply, hf.swap_apply]
+      rw [U (swap i j).injective (swap_apply_self i j _), swap_apply_eq_iff, swap_apply_right]
+  calc (n + 1) * Fintype.card (Perm (Fin m))
+      = (n + 3) * (#(Ioo 0 (Fin.last (n + 2))) * #{p : Perm (Fin m) | argmin (fun k => p (f k)) = 0}) := by
+        rw [← card_univ, card_eq_sum_card_fiberwise (s := univ) fun p _ =>
+          mem_univ (argmin fun k => p (f k)), sum_const_nat fun j _ => hc j 0]
+        simp [mul_left_comm]
+    _ = (n + 3) * #{p : Perm (Fin m) | argmin (fun k => p (f k)) ∈ Ioo 0 (Fin.last (n + 2))} := by
+        rw [← sum_card_fiberwise_eq_card_filter, sum_const_nat fun j _ => hc j 0]
+    _ ≤ _ := Nat.mul_le_mul_left _ (card_le_card_of_injOn
+        (fun p => (p, ⟨(argmin fun i : Fin (n + 2) => p (f i.castSucc)).1 % 2, Nat.mod_lt _ two_pos⟩))
+        (fun p hp => by
+          obtain ⟨h1, h2⟩ := mem_Ioo.1 (mem_filter.1 hp).2
+          obtain ⟨i, hi⟩ := Fin.exists_castSucc_eq.2 h2.ne
+          obtain ⟨j, hj⟩ := Fin.exists_succ_eq.2 h1.ne'
+          have := congrArg Fin.val (hi.trans hj.symm)
+          simp only [mem_coe, mem_filter, mem_univ, true_and, U (Fin.succ_injective _) hj,
+            U (Fin.castSucc_injective _) hi]
+          simp at this
+          omega)
+        fun _ _ _ _ h => congrArg Prod.fst h)
 
-theorem card_interior_minimum {n m : ℕ} {f : Fin (n + 3) → Fin m}
-    (hf : Function.Injective f) :
-    (n + 3) * (univ.filter (fun p => minimum f p ≠ 0 ∧ minimum f p ≠ Fin.last (n + 2))).card =
-      (n + 1) * Fintype.card (Equiv.Perm (Fin m)) := by
+theorem indep {n : ℕ} (s : Finset (V.{u} (n + 2))) :
+    ∃ t ⊆ s, (G (n + 2)).IsIndepSet (t : Set _) ∧ (n + 1) * #s ≤ 2 * (n + 3) * #t := by
   classical
-  let perms : Finset (Equiv.Perm (Fin m)) := univ
-  let interior : Finset (Fin (n + 3)) := (univ.erase 0).erase (Fin.last (n + 2))
-  let count := (perms.filter (fun p => minimum f p = 0)).card
-  have hlast : Fin.last (n + 2) ≠ (0 : Fin (n + 3)) := by
-    intro h
-    have hv := congrArg Fin.val h
-    simp at hv
-  have hcard : interior.card = n + 1 := by
-    dsimp [interior]
-    rw [card_erase_of_mem (by simp [hlast]), card_erase_of_mem (mem_univ 0),
-      card_univ, Fintype.card_fin]
-    omega
-  have hfull : perms.card = (n + 3) * count := calc
-    _ = ∑ j : Fin (n + 3), (perms.filter (fun p => minimum f p = j)).card :=
-      card_eq_sum_card_fiberwise (fun _ _ => mem_univ _)
-    _ = (univ : Finset (Fin (n + 3))).card * count :=
-      sum_const_nat (fun j _ => card_minimum_fibers hf j 0)
-    _ = _ := by simp
-  have hint : (perms.filter (fun p => minimum f p ∈ interior)).card = (n + 1) * count := calc
-    _ = ∑ j ∈ interior, (perms.filter (fun p => minimum f p = j)).card :=
-      (sum_card_fiberwise_eq_card_filter perms interior (minimum f)).symm
-    _ = interior.card * count := sum_const_nat (fun j _ => card_minimum_fibers hf j 0)
-    _ = _ := by rw [hcard]
-  have hfilter :
-      univ.filter (fun p => minimum f p ≠ 0 ∧ minimum f p ≠ Fin.last (n + 2)) =
-        perms.filter (fun p => minimum f p ∈ interior) := by
-    ext p
-    simp only [perms, interior, mem_filter, mem_univ, true_and, mem_erase, and_comm]
-  rw [hfilter, hint, ← card_univ, ← show perms = univ from rfl, hfull]
-  ac_rfl
-
-theorem neighbors_parity {n m : ℕ} {f : Fin (n + 3) → Fin m} (hf : Function.Injective f)
-    (p : Equiv.Perm (Fin m)) (hzero : minimum f p ≠ 0)
-    (hlast : minimum f p ≠ Fin.last (n + 2)) :
-    (minimum (fun i : Fin (n + 2) => f i.castSucc) p).val % 2 ≠
-      (minimum (fun i : Fin (n + 2) => f i.succ) p).val % 2 := by
-  have hleft :
-      minimum (fun i : Fin (n + 2) => f i.castSucc) p = (minimum f p).castPred hlast := by
-    apply minimum_eq (hf.comp (Fin.castSucc_injective _))
-    intro j
-    simp only [Function.comp_apply, Fin.castSucc_castPred]
-    exact minimum_spec f p _
-  have hright :
-      minimum (fun i : Fin (n + 2) => f i.succ) p = (minimum f p).pred hzero := by
-    apply minimum_eq (hf.comp (Fin.succ_injective _))
-    intro j
-    simp only [Function.comp_apply, Fin.succ_pred]
-    exact minimum_spec f p _
-  have hpos : 0 < (minimum f p).val := Fin.pos_iff_ne_zero.mpr hzero
-  rw [hleft, hright]
-  simp only [Fin.coe_castPred, Fin.val_pred]
-  omega
-
-/-- A directed cut selected by the parities of the minimum-priority labels. -/
-theorem exists_independent_finset {n : ℕ} (s : Finset (Vertex.{u} (n + 2))) :
-    ∃ t ⊆ s, (graph (n + 2)).IsIndepSet (t : Set (Vertex.{u} (n + 2))) ∧
-      (n + 1) * s.card ≤ 2 * (n + 3) * t.card := by
-  classical
-  let m := (s.sup (fun v => v.down.1 (Fin.last (n + 2)))) + 1
-  let label (a : ℕ) : Fin m := if h : a < m then ⟨a, h⟩ else ⟨0, by dsimp [m]; omega⟩
-  have hlabel {v : Vertex.{u} (n + 2)} (hv : v ∈ s) (i : Fin (n + 3)) :
-      (label (v.down.1 i)).val = v.down.1 i := by
-    have h := (v.down.2.monotone (Fin.le_last i)).trans (le_sup (f := fun w => w.down.1 (Fin.last (n + 2))) hv :
-      v.down.1 (Fin.last (n + 2)) ≤ s.sup (fun w => w.down.1 (Fin.last (n + 2))))
-    have hi : v.down.1 i < m := Nat.lt_succ_of_le h
-    simp [label, hi]
-  let parity (p : Equiv.Perm (Fin m)) (v : Vertex.{u} (n + 1)) : Fin 2 :=
-    ⟨(minimum (fun i => label (v.down.1 i)) p).val % 2, Nat.mod_lt _ (by decide)⟩
-  let keep (q : Equiv.Perm (Fin m) × Fin 2) (v : Vertex.{u} (n + 2)) : Prop :=
-    parity q.1 (front v) = q.2 ∧ parity q.1 (back v) ≠ q.2
-  let cut (q : Equiv.Perm (Fin m) × Fin 2) := s.filter (keep q)
-  let choices : Finset (Equiv.Perm (Fin m) × Fin 2) := univ
-  let d := Fintype.card (Equiv.Perm (Fin m))
-  have hchoices : choices.card = 2 * d := by
-    simp [choices, d, mul_comm]
-  have hd : 0 < d := Fintype.card_pos
-  have hcount (v : Vertex.{u} (n + 2)) (hv : v ∈ s) :
-      (n + 1) * d ≤ (n + 3) * (choices.filter (fun q => keep q v)).card := by
-    let f (i : Fin (n + 3)) := label (v.down.1 i)
-    have hf : Function.Injective f := by
-      intro i j hij
-      apply v.down.2.injective
-      simpa [f, hlabel hv] using congrArg Fin.val hij
-    rw [← card_interior_minimum hf]
-    apply Nat.mul_le_mul_left
-    let pack (p : Equiv.Perm (Fin m)) := (p, parity p (front v))
-    refine card_le_card_of_injOn pack ?_ (fun p _ r _ h => congrArg Prod.fst h)
-    intro p hp
-    have hp' := (mem_filter.mp hp).2
-    refine mem_filter.mpr ⟨mem_univ _, rfl, ?_⟩
-    intro h
-    exact neighbors_parity hf p hp'.1 hp'.2 (congrArg Fin.val h).symm
-  have hsum :
-      (∑ q ∈ choices, (cut q).card) =
-        ∑ v ∈ s, (choices.filter (fun q => keep q v)).card := by
-    simp only [cut, card_filter]
-    exact sum_comm
-  have htotal : (n + 1) * d * s.card ≤
-      ∑ q ∈ choices, (n + 3) * (cut q).card := calc
-    _ = ∑ _ ∈ s, (n + 1) * d := by simp [mul_comm]
-    _ ≤ ∑ v ∈ s, (n + 3) * (choices.filter (fun q => keep q v)).card :=
-      sum_le_sum hcount
-    _ = _ := by rw [← mul_sum, ← hsum, mul_sum]
-  have havg : ∑ _ ∈ choices, d * ((n + 1) * s.card) ≤
-      ∑ q ∈ choices, d * (2 * (n + 3) * (cut q).card) := by
-    calc
-      _ = (2 * d) * ((n + 1) * d * s.card) := by
-        rw [sum_const, smul_eq_mul, hchoices]
-        ring
-      _ ≤ (2 * d) * ∑ q ∈ choices, (n + 3) * (cut q).card :=
-        Nat.mul_le_mul_left _ htotal
-      _ = _ := by
-        rw [mul_sum]
-        apply sum_congr rfl
-        intro q _
-        ring
-  obtain ⟨q, _, hq⟩ := exists_le_of_sum_le (show choices.Nonempty from univ_nonempty) havg
-  refine ⟨cut q, filter_subset _ _, ?_, (Nat.le_of_mul_le_mul_left hq hd)⟩
-  intro v hv w hw _ hadj
-  have hv' := (mem_filter.mp hv).2
-  have hw' := (mem_filter.mp hw).2
-  rcases hadj with hadj | hadj
-  · exact hv'.2 (by rw [back_eq_front hadj]; exact hw'.1)
-  · exact hw'.2 (by rw [back_eq_front hadj]; exact hv'.1)
+  obtain ⟨m, hm⟩ : ∃ m, ∀ v ∈ s, ∀ i, v.1.1 i ≤ m := ⟨_, fun v hv i => (v.1.2.monotone i.le_last).trans
+    (le_sup (f := fun v : V (n + 2) => v.1.1 (Fin.last _)) hv)⟩
+  have H := sum_le_sum fun (v : V (n + 2)) (hv : v ∈ s) => key (m := m + 1) (f := fun i => (v.1.1 i : Fin (m + 1)))
+    fun i j h => v.1.2.injective (by
+      simpa [Fin.ext_iff, Nat.mod_eq_of_lt (Nat.lt_succ_of_le (hm v hv _))] using h)
+  obtain ⟨q, -, hq⟩ := exists_le_of_sum_le (univ_nonempty (α := Perm (Fin (m + 1)) × Fin 2))
+    (f := fun _ => (n + 1) * #s) (g := fun q => 2 * (n + 3) * #(s.filter fun v : V (n + 2) =>
+      (argmin fun i : Fin (n + 2) => q.1 (v.1.1 i.castSucc)).1 % 2 = q.2 ∧
+        (argmin fun i : Fin (n + 2) => q.1 (v.1.1 i.succ)).1 % 2 ≠ q.2)) (by
+    rw [sum_const, ← mul_sum] at H
+    rw [sum_const, ← mul_sum]
+    simp only [card_filter] at H ⊢
+    rw [sum_comm] at H
+    simp only [smul_eq_mul, card_univ, Fintype.card_prod, Fintype.card_fin] at H ⊢
+    nlinarith [H])
+  exact ⟨_, filter_subset _ _, fun v hv w hw _ h => h.elim
+    (fun h => (mem_filter.1 hv).2.2 (by simp only [h.2]; exact (mem_filter.1 hw).2.1))
+    fun h => (mem_filter.1 hw).2.2 (by simp only [h.2]; exact (mem_filter.1 hv).2.1), hq⟩
 
 end Erdos750Shift
 
 theorem OMA.solution : type_of% @Erdos750.erdos_750.variants.epsilon := by
-  classical
   intro ε hε
-  obtain ⟨n : ℕ, hn⟩ := exists_nat_gt (1 / ε)
-  have hk : (1 : ℝ≥0) / (n + 3 : ℕ) ≤ ε := by
-    apply (div_le_iff₀ (by positivity)).mpr
-    have hn' := (div_lt_iff₀ hε).mp hn
-    push_cast
-    nlinarith
-  refine ⟨Erdos750Shift.Vertex (n + 2), Erdos750Shift.graph (n + 2),
-    Erdos750Shift.infinite_chromatic _, ?_⟩
-  intro m S hm hS
-  have hfin : S.Finite := Set.finite_of_ncard_ne_zero (by omega)
-  obtain ⟨t, hsub, hind, hcard⟩ := Erdos750Shift.exists_independent_finset hfin.toFinset
-  refine ⟨(t : Set _), ?_, hind, ?_⟩
-  · simpa using hsub
-  have hs : hfin.toFinset.card = m := by rwa [Set.ncard_eq_toFinset_card S hfin] at hS
-  rw [hs] at hcard
-  rw [Set.ncard_coe_finset, tsub_le_iff_right]
-  have hc : ((n + 1 : ℕ) : ℝ≥0) * m ≤ 2 * ((n + 3 : ℕ) : ℝ≥0) * t.card := by
-    exact_mod_cast hcard
-  have hmul : (m : ℝ≥0) ≤ ((t.card : ℝ≥0) + ε * m) * 2 := by
-    have hlarge : (1 : ℝ≥0) ≤ ε * (n + 3 : ℕ) :=
-      (div_le_iff₀ (by positivity)).mp hk
-    apply le_of_mul_le_mul_right (a := ((n + 3 : ℕ) : ℝ≥0)) _ (by positivity)
-    have he := mul_le_mul_of_nonneg_left hlarge (show 0 ≤ 2 * (m : ℝ≥0) by positivity)
-    push_cast at hc hlarge he ⊢
-    nlinarith
-  exact (div_le_iff₀ (by norm_num)).mpr hmul
+  obtain ⟨n, hn⟩ := exists_nat_gt (1 / ε)
+  refine ⟨_, Erdos750Shift.G (n + 2), ?_, fun m S hm hS => ?_⟩
+  · by_contra h
+    obtain ⟨k, ⟨c⟩⟩ := SimpleGraph.chromaticNumber_ne_top_iff_exists.1 h
+    exact Erdos750Shift.chi _ c
+  obtain ⟨s, rfl⟩ := (show S.Finite from Set.finite_of_ncard_pos (by omega)).exists_finset_coe
+  obtain ⟨t, hts, ht, h⟩ := Erdos750Shift.indep s
+  refine ⟨t, coe_subset.2 hts, ht, ?_⟩
+  rw [Set.ncard_coe_finset] at hS ⊢
+  subst hS
+  have h1 : (1 : ℝ) < n * ε := by exact_mod_cast (div_lt_iff₀ hε).1 hn
+  have h2 : ((n + 1 : ℕ) : ℝ) * #s ≤ 2 * (n + 3 : ℕ) * #t := by exact_mod_cast h
+  rw [tsub_le_iff_right, ← NNReal.coe_le_coe]
+  push_cast at *
+  nlinarith [mul_le_mul_of_nonneg_right h1.le (Nat.cast_nonneg (α := ℝ) #s),
+    mul_nonneg ε.2 (Nat.cast_nonneg (α := ℝ) #s), (Nat.cast_nonneg n : (0 : ℝ) ≤ n)]
