@@ -13,6 +13,10 @@ countably often among these exceptions. Choose countably many rows avoiding
 one another's exceptional targets, and remove the remaining countably many
 exceptions. A transfinite recursion now chooses uncountably many vertices per
 row with no edges among the chosen vertices.
+Reused from the incumbent proof (this is a structural shortening of it): the whole argument.
+Changes: the triangle-to-3-clique step now uses SimpleGraph.is3Clique_triple_iff and
+Cardinal.mk_coe_finset; the helper big_diff is replaced by Set.Countable.of_sdiff; count_slice and
+many_rows are inlined at their single use sites; the diagonal case in sparse is closed by cases.
 -/
 open Set Ordinal Cardinal
 universe u
@@ -37,21 +41,15 @@ private instance v_count : Countable V.{u} := by
   apply Cardinal.mk_le_aleph0_iff.mp
   simp [V]
 
-private theorem count_slice {α : Type*} (X : Set α) (hX : ¬X.Countable) (f : α → ℕ) :
-    ∃ n : ℕ, ¬ {x ∈ X | f x = n}.Countable := by
-  by_contra! h
-  apply hX
-  apply (countable_iUnion h).mono
-  intro a ha
-  exact mem_iUnion.mpr ⟨f a, ha, rfl⟩
-
 /-- Thin an uncountable family of finite sets until all but finitely many coordinates
 occur only countably often. Maximize the size of a common finite subset. -/
 private theorem thin {α β : Type*} (X : Set α) (hX : ¬X.Countable) (F : α → Finset β) :
     ∃ (Y : Set α) (r : Finset β), Y ⊆ X ∧ ¬Y.Countable ∧
       ∀ b ∉ r, {x ∈ Y | b ∈ F x}.Countable := by
   classical
-  obtain ⟨n, hn⟩ := count_slice X hX (fun x => (F x).card)
+  obtain ⟨n, hn⟩ : ∃ n, ¬{x ∈ X | (F x).card = n}.Countable := by
+    by_contra! h
+    exact hX ((countable_iUnion h).mono fun a ha => by simp [ha])
   let U := {x ∈ X | (F x).card = n}
   let P (k : ℕ) := ∃ r : Finset β, r.card = k ∧ ¬ {x ∈ U | r ⊆ F x}.Countable
   have p0 : P 0 := ⟨∅, rfl, by simpa [U] using hn⟩
@@ -111,18 +109,12 @@ private theorem emb_inf {X : Set W.{u}} (hX : X.Infinite) :
   exact ⟨fun x => (e x).val, fun _ _ h => e.map_rel_iff.mpr h, fun x => (e x).property⟩
 
 
-private theorem big_diff {α : Type*} {X T : Set α} (hX : ¬X.Countable) (hT : T.Countable) :
-    ¬(X \ T).Countable := by
-  intro h
-  apply hX
-  exact (h.union hT).mono (fun x hx => by by_cases ht : x ∈ T <;> simp [hx, ht])
-
 private theorem free_rows (R : W.{u} → Finset W.{u}) :
     ∃ f : V.{u} → W.{u}, StrictMono f ∧ ∀ i j, i ≠ j → f j ∉ R (f i) := by
   classical
   obtain ⟨Y, r, _, hY, hrare⟩ := thin univ w_big R
   let U := Y \ (↑r : Set W)
-  have hU : ¬U.Countable := big_diff hY r.finite_toSet.countable
+  have hU : ¬U.Countable := fun h => hY (h.of_sdiff r.finite_toSet.countable)
   let B (a : W.{u}) := Iic a ∪ (↑(R a) : Set W) ∪ {x ∈ Y | a ∈ R x}
   have hB (a : W) (ha : a ∈ U) : (B a).Countable :=
     ((w_iic a).union (R a).finite_toSet.countable).union (hrare a ha.2)
@@ -139,17 +131,6 @@ private abbrev Edge := W.{u} → W.{u} → W.{u} → W.{u} → Prop
 private def Pattern (E : Edge.{u}) : Prop :=
   ∃ (f : V.{u} → W.{u}) (c : V.{u} → W.{u} → W.{u}), StrictMono f ∧
     (∀ i, StrictMono (c i)) ∧ ∀ i a j b, ¬E (f i) (c i a) (f j) (c j b)
-
-/-- If one vertex sees uncountably many points in each of infinitely many rows,
-its neighborhood already contains the desired independent rectangle. -/
-private theorem many_rows (E : Edge.{u})
-    (hn : ∀ i a j b k c, E i a j b → E i a k c → ¬ E j b k c)
-    (X : W.{u} → Set W.{u}) (i a : W.{u})
-    (hinf : {j | ¬{b ∈ X j | E i a j b}.Countable}.Infinite) : Pattern E := by
-  obtain ⟨f, hf, hmem⟩ := emb_inf hinf
-  have hx (j : V.{u}) := emb_big (X := {b ∈ X (f j) | E i a (f j) b}) (hmem j)
-  choose c hc hm using hx
-  exact ⟨f,c,hf,hc,fun j b k d => hn _ _ _ _ _ _ (hm j b).2 (hm k d).2⟩
 
 private theorem lex_initial (d : W.{u} ×ₗ V.{u}) : (Iio d).Countable := by
   have h := ((w_iic (ofLex d).1).prod (countable_univ (α := V.{u}))).image toLex
@@ -175,15 +156,11 @@ private theorem sparse (E : Edge.{u}) (hsym : ∀ i a j b, E i a j b → E j b i
   · intro i a b hab
     exact lt_of_not_ge fun hn => hb _ _ (Prod.Lex.toLex_lt_toLex.mpr (Or.inl hab)) (Or.inl hn)
   · intro i a j b he
-    let d := toLex (a,i)
-    let e := toLex (b,j)
-    rcases lt_trichotomy d e with h|h|h
-    · exact hb d e h (Or.inr ⟨hc e, he⟩)
-    · have hij : i = j := congrArg (fun x => (ofLex x).2) h
-      have hab : a = b := congrArg (fun x => (ofLex x).1) h
-      subst j; subst b
+    rcases lt_trichotomy (toLex (a,i)) (toLex (b,j)) with h|h|h
+    · exact hb _ _ h (Or.inr ⟨hc _, he⟩)
+    · cases h
       exact hloop _ _ he
-    · exact hb e d h (Or.inr ⟨hc d, hsym _ _ _ _ he⟩)
+    · exact hb _ _ h (Or.inr ⟨hc _, hsym _ _ _ _ he⟩)
 
 private theorem rectangle (E : Edge.{u})
     (hsym : ∀ i a j b, E i a j b → E j b i a) (hloop : ∀ i a, ¬E i a i a)
@@ -204,7 +181,10 @@ private theorem rectangle (E : Edge.{u})
   choose X hX hrow using row
   let D (i a : W.{u}) := {j | ¬ {b ∈ X j | E i a j b}.Countable}
   have hD (i a : W.{u}) : (D i a).Finite :=
-    by_contra fun hi => h (many_rows E hn X i a hi)
+    by_contra fun hi => h (by
+      obtain ⟨g, hg, hm⟩ := emb_inf hi
+      choose c hc hm using fun j => emb_big (hm j)
+      exact ⟨g,c,hg,hc,fun j b k d => hn _ _ _ _ _ _ (hm j b).2 (hm k d).2⟩)
   let F (i a : W.{u}) := (hD i a).toFinset
   have memF (i a j : W.{u}) : j ∈ F i a ↔ ¬ {b ∈ X j | E i a j b}.Countable :=
     (hD i a).mem_toFinset
@@ -218,7 +198,7 @@ private theorem rectangle (E : Edge.{u})
     · simp [T,he]
     · simpa [T,he] using hr (f i) (f j) (hfree i j he)
   let U (i : V.{u}) := Y (f i) \ ⋃ j, T i j
-  apply h (sparse E hsym hloop f hf U (fun i => big_diff (hY _) (countable_iUnion (ht i))) ?_)
+  apply h (sparse E hsym hloop f hf U (fun i h => hY _ (h.of_sdiff (countable_iUnion (ht i)))) ?_)
   intro i a ha j
   have hsub (j : V.{u}) : U j ⊆ X (f j) := fun b hb => hYX _ hb.1
   have hcnt : {b ∈ X (f j) | E (f i) a (f j) b}.Countable := by
@@ -229,19 +209,6 @@ private theorem rectangle (E : Edge.{u})
   apply hcnt.mono
   intro b hb
   exact And.intro (hsub _ hb.1) hb.2
-
-private theorem blue_triangle {A : Type u} {G : SimpleGraph A} {x y z : A}
-    (hxy : G.Adj x y) (hxz : G.Adj x z) (hyz : G.Adj y z) :
-    ∃ S : Set A, G.IsClique S ∧ #S = 3 := by
-  classical
-  let F : Finset A := {x,y,z}
-  refine ⟨(F : Set A), ?_, ?_⟩
-  · intro a ha b hb hab
-    simp only [F, Finset.mem_coe, Finset.mem_insert, Finset.mem_singleton] at ha hb
-    rcases ha with rfl|rfl|rfl <;> rcases hb with rfl|rfl|rfl <;>
-      first | exact hxy | exact hxy.symm | exact hxz | exact hxz.symm |
-        exact hyz | exact hyz.symm | exact False.elim (hab rfl)
-  · simp [F, hxy.ne, hxz.ne, hyz.ne]
 
 private theorem square_rel : OrdinalCardinalRamsey.{u} (ω₁ ^ 2) (ω₁ * ω) 3 := by
   classical
@@ -258,7 +225,7 @@ private theorem square_rel : OrdinalCardinalRamsey.{u} (ω₁ ^ 2) (ω₁ * ω) 
   let loc (i a : W.{u}) : A := e (toLex (i,a))
   let E : Edge.{u} := fun i a j b => blue.Adj (loc i a) (loc j b)
   have hn : ∀ i a j b k c, E i a j b → E i a k c → ¬E j b k c :=
-    fun _ _ _ _ _ _ hx hy hz => hex (blue_triangle hx hy hz)
+    fun _ _ _ _ _ _ hx hy hz => let h := SimpleGraph.is3Clique_triple_iff.2 ⟨hx,hy,hz⟩; hex ⟨_, h.1, by rw [Finset.coe_sort_coe, mk_coe_finset, h.2]; rfl⟩
   obtain ⟨f, c, hf, hc, hnone⟩ := rectangle E (fun _ _ _ _ h => h.symm)
     (fun _ _ he => he.ne rfl) hn
   let g (x : V.{u} ×ₗ W.{u}) : A := loc (f (ofLex x).1) (c (ofLex x).1 (ofLex x).2)
