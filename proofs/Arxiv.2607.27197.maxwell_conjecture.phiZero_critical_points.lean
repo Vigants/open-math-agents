@@ -1,5 +1,18 @@
 import FormalConjectures.Arxiv.«2607.27197».MaxwellConjecture
 
+/-!
+Shortened version of the incumbent proof; the overall argument is entirely the incumbent's:
+gradient formula via `fderiv_phi`/`critical_iff`, explicit Hessian via `second_derivative`,
+the radial classification of stationary points, the determinant factorisation along each
+direction, and the 21-element index type `CriticalIndex` with the injective parametrisation
+`criticalPoint` (planar radii, angular directions, signed roots, axial heights) and its range.
+Changes: `radial_classification` also returns `radial = -90 s`, removing a re-derivation in the
+determinant lemma; the Hessian is a matrix `hess x y z` whose determinant is used directly
+(no separate `hessianDet` polynomial or matching lemma); the determinant factorisation is a
+single `linear_combination`; the nonvanishing cases use subst plus `norm_num`/`nlinarith`;
+Mathlib's `sq_eq_sq_iff_eq_or_eq_neg` replaces a local lemma; several case splits are merged.
+-/
+
 open Matrix
 open Arxiv.«2607.27197»
 open scoped Gradient
@@ -62,18 +75,18 @@ theorem critical_iff (p : E) :
     rw [hx, hy, hz] at heq
     simpa using heq
 
-noncomputable def hessianMatrix (p : E) : Matrix (Fin 3) (Fin 3) ℝ :=
-  let x := p.ofLp 0
-  let y := p.ofLp 1
-  let z := p.ofLp 2
-  let H := 5 + 36 * (x ^ 2 + y ^ 2) - 144 * z ^ 2
-  let a := H + 72 * x ^ 2 + 180 * x
+def radial (x y z : ℝ) : ℝ := 5 + 36 * (x ^ 2 + y ^ 2) - 144 * z ^ 2
+
+noncomputable def hess (x y z : ℝ) : Matrix (Fin 3) (Fin 3) ℝ :=
+  let a := radial x y z + 72 * x ^ 2 + 180 * x
   let b := 72 * x * y - 180 * y
   let c := -288 * x * z
-  let d := H + 72 * y ^ 2 - 180 * x
+  let d := radial x y z + 72 * y ^ 2 - 180 * x
   let e := -288 * y * z
   let f := -10 - 144 * (x ^ 2 + y ^ 2) + 288 * z ^ 2
   !![a, b, c; b, d, e; c, e, f]
+
+noncomputable def hessianMatrix (p : E) := hess (p.ofLp 0) (p.ofLp 1) (p.ofLp 2)
 
 private theorem fderiv_smul_coord (f : E → ℝ) (p v w : E) (i : Fin 3)
     (hf : DifferentiableAt ℝ f p) :
@@ -106,13 +119,11 @@ private theorem second_derivative (p v w : E) :
     fderiv_const_apply, ContinuousLinearMap.fderiv,
     ContinuousLinearMap.zero_apply, ContinuousLinearMap.smulRight_apply,
     _root_.add_apply, _root_.sub_apply, _root_.smul_apply, smul_eq_mul, zero_add, add_zero, smul_zero,
-    hessianMatrix, Matrix.mulVec, dotProduct, Fin.sum_univ_three, Matrix.cons_val_zero,
+    hessianMatrix, hess, radial, Matrix.mulVec, dotProduct, Fin.sum_univ_three, Matrix.cons_val_zero,
     Matrix.cons_val_one, Matrix.cons_val_two, Matrix.of_apply, Matrix.head_cons, Matrix.tail_cons]
   simp only [coord_apply]
   ring
 
-
-def radial (x y z : ℝ) : ℝ := 5 + 36 * (x ^ 2 + y ^ 2) - 144 * z ^ 2
 
 def stationary (x y z : ℝ) : Prop :=
   x * radial x y z + 90 * (x ^ 2 - y ^ 2) = 0 ∧
@@ -124,16 +135,16 @@ def direction (s x y : ℝ) : Prop :=
 
 theorem radial_classification {x y z : ℝ} (h : stationary x y z) :
     (x = 0 ∧ y = 0 ∧ (z = 0 ∨ z ^ 2 = 5 / 48)) ∨
-    ∃ s ≠ 0, direction s x y ∧
+    ∃ s ≠ 0, direction s x y ∧ radial x y z = -90 * s ∧
       ((z = 0 ∧ 36 * s ^ 2 + 90 * s + 5 = 0) ∨
         (z ^ 2 = 5 / 48 + 3 / 2 * s ^ 2 ∧ (s = 1 / 6 ∨ s = 1 / 3))) := by
   rcases h with ⟨hx, hy, hz⟩
   have hreduce (s : ℝ) (hs : s ≠ 0) (hdir : direction s x y)
       (hr : x ^ 2 + y ^ 2 = s ^ 2) (hlin : radial x y z + 90 * s = 0) :
-      ∃ s ≠ 0, direction s x y ∧
+      ∃ s ≠ 0, direction s x y ∧ radial x y z = -90 * s ∧
         ((z = 0 ∧ 36 * s ^ 2 + 90 * s + 5 = 0) ∨
           (z ^ 2 = 5 / 48 + 3 / 2 * s ^ 2 ∧ (s = 1 / 6 ∨ s = 1 / 3))) := by
-    refine ⟨s, hs, hdir, ?_⟩
+    refine ⟨s, hs, hdir, by linarith, ?_⟩
     rw [radial, hr] at hlin
     rcases mul_eq_zero.mp hz with hz0 | hzn
     · exact Or.inl ⟨hz0, by rw [hz0] at hlin; linarith⟩
@@ -200,81 +211,33 @@ theorem stationary_of_direction {s x y z : ℝ} (hdir : direction s x y)
     · rw [hz]
       ring
 
-def hessianDet (x y z : ℝ) : ℝ :=
-  let a := radial x y z + 72 * x ^ 2 + 180 * x
-  let b := 72 * x * y - 180 * y
-  let c := -288 * x * z
-  let d := radial x y z + 72 * y ^ 2 - 180 * x
-  let e := -288 * y * z
-  let f := -10 - 144 * (x ^ 2 + y ^ 2) + 288 * z ^ 2
-  a * d * f + 2 * b * c * e - a * e ^ 2 - d * c ^ 2 - f * b ^ 2
-
 theorem hessianDet_radial {s x y z : ℝ}
     (hdir : direction s x y) (hlin : radial x y z = -90 * s) :
-    hessianDet x y z = (-270 * s) *
+    (hess x y z).det = (-270 * s) *
       ((72 * s ^ 2 + 90 * s) * (-10 - 144 * s ^ 2 + 288 * z ^ 2) -
         (-288 * s * z) ^ 2) := by
+  simp only [hess, Matrix.det_fin_three, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
+    Matrix.of_apply, Matrix.head_cons, Matrix.tail_cons, hlin]
   rcases hdir with ⟨rfl, rfl⟩ | ⟨hx, hy⟩
-  · simp only [hessianDet, hlin, zero_pow, Nat.succ_ne_zero, add_zero, mul_zero,
-      zero_mul, sub_zero]
-    ring
+  · ring
   · have hr : x ^ 2 + y ^ 2 = s ^ 2 := by rw [hx, hy]; ring
-    unfold hessianDet
-    dsimp only
-    rw [hlin, hr, hx, hy]
-    calc
-      _ = (y ^ 2) *
-          (2 * (-36 * s - 180) * (144 * s * z) * (-288 * z) -
-            (18 * s ^ 2 - 180 * s) * (-288 * z) ^ 2 -
-            (-10 - 144 * s ^ 2 + 288 * z ^ 2) * (-36 * s - 180) ^ 2) +
-          (18 * s ^ 2 - 180 * s) * (54 * s ^ 2) *
-            (-10 - 144 * s ^ 2 + 288 * z ^ 2) -
-          (54 * s ^ 2) * (144 * s * z) ^ 2 := by ring
-      _ = _ := by rw [hy]; ring
+    rw [hr, hx, hy]
+    linear_combination (2 * (-36 * s - 180) * (144 * s * z) * (-288 * z) -
+      (18 * s ^ 2 - 180 * s) * (-288 * z) ^ 2 -
+      (-10 - 144 * s ^ 2 + 288 * z ^ 2) * (-36 * s - 180) ^ 2) * hy
 
 theorem hessianDet_ne_zero {x y z : ℝ} (h : stationary x y z) :
-    hessianDet x y z ≠ 0 := by
-  rcases radial_classification h with ⟨rfl, rfl, hz | hz⟩ | ⟨s, hs, hdir, hz⟩
-  · norm_num [hz, hessianDet, radial]
-  · simp [hessianDet, radial, hz]
+    (hess x y z).det ≠ 0 := by
+  rcases radial_classification h with ⟨rfl, rfl, hz | hz⟩ | ⟨s, hs, hdir, hlin, hz⟩
+  · simp [hess, Matrix.det_fin_three, radial, hz] <;> norm_num
+  · simp [hess, Matrix.det_fin_three, radial, hz]
     norm_num
-  · have hlin : radial x y z = -90 * s := by
-      rcases hdir with ⟨rfl, rfl⟩ | ⟨hx, hy⟩
-      · have hfactor : x * (radial x 0 z + 90 * x) = 0 := by
-          linear_combination h.1
-        have := (mul_eq_zero.mp hfactor).resolve_left hs
-        linarith
-      · have hy' : y ≠ 0 := by
-          intro hy0
-          rw [hy0] at hy
-          have hs' : s ^ 2 = 0 := by linarith
-          exact hs (by nlinarith [hs'])
-        have hfactor := (mul_eq_zero.mp h.2.1).resolve_left hy'
-        linarith
-    rw [hessianDet_radial hdir hlin]
+  · rw [hessianDet_radial hdir hlin]
     apply mul_ne_zero (mul_ne_zero (by norm_num) hs)
-    rcases hz with ⟨rfl, hp⟩ | ⟨hz, hs' | hs'⟩
-    · have hpos : 0 < 10 + 144 * s ^ 2 := by positivity
-      have hprod : (72 * s ^ 2 + 90 * s) ≠ 0 := by
-        intro heq
-        have hfactor : s * (72 * s + 90) = 0 := by linear_combination heq
-        have hsval : s = -5 / 4 := by
-          have := (mul_eq_zero.mp hfactor).resolve_left hs
-          linarith
-        rw [hsval] at hp
-        norm_num at hp
-      have hneg : -10 - 144 * s ^ 2 ≠ 0 := by linarith
-      simpa using mul_ne_zero hprod hneg
-    · rw [hs'] at hz ⊢
-      have heq : z ^ 2 = (7 / 48 : ℝ) := by linear_combination hz
-      ring_nf
-      rw [heq]
-      norm_num
-    · rw [hs'] at hz ⊢
-      have heq : z ^ 2 = (13 / 48 : ℝ) := by linear_combination hz
-      ring_nf
-      rw [heq]
-      norm_num
+    rcases hz with ⟨rfl, hp⟩ | ⟨hz, rfl | rfl⟩
+    · intro h
+      rcases mul_eq_zero.1 (by linear_combination h : (72 * s ^ 2 + 90 * s) * (-10 - 144 * s ^ 2) = 0) with h | h <;> nlinarith [sq_nonneg s]
+    all_goals norm_num [mul_pow, hz]
 
 
 private noncomputable def planarRadii : Bool → ℝ
@@ -306,29 +269,16 @@ private theorem planarRadii_inj : Function.Injective planarRadii := by
 private noncomputable def angular (s : ℝ) : Fin 3 → ℝ × ℝ :=
   ![(s, 0), (-s / 2, Real.sqrt 3 * s / 2), (-s / 2, -(Real.sqrt 3 * s / 2))]
 
-private theorem square_eq_sq_iff (a b : ℝ) : a ^ 2 = b ^ 2 ↔ a = b ∨ a = -b := by
-  have h : (a - b) * (a + b) = a ^ 2 - b ^ 2 := by ring
-  rw [← sub_eq_zero, ← h, mul_eq_zero]
-  constructor
-  · rintro (h' | h')
-    · exact Or.inl (by linarith only [h'])
-    · exact Or.inr (by linarith only [h'])
-  · rintro (h' | h')
-    · exact Or.inl (by linarith only [h'])
-    · exact Or.inr (by linarith only [h'])
-
 private theorem angular_spec (s x y : ℝ) :
     ((x = s ∧ y = 0) ∨ (x = -s / 2 ∧ y ^ 2 = 3 * s ^ 2 / 4)) ↔
       ∃ i, (x, y) = angular s i := by
   have hsq := Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 3)
   have h : 3 * s ^ 2 / 4 = (Real.sqrt 3 * s / 2) ^ 2 := by
     linear_combination -s ^ 2 / 4 * hsq
-  rw [h, square_eq_sq_iff]
+  rw [h, sq_eq_sq_iff_eq_or_eq_neg]
   constructor
   · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl | rfl⟩)
-    · exact ⟨0, rfl⟩
-    · exact ⟨1, rfl⟩
-    · exact ⟨2, rfl⟩
+    exacts [⟨0, rfl⟩, ⟨1, rfl⟩, ⟨2, rfl⟩]
   · rintro ⟨i, hi⟩
     fin_cases i <;> simp [angular] at hi <;> simp [hi.1, hi.2]
 
@@ -342,10 +292,10 @@ private theorem angular_inj {s t : ℝ} (hs : s ≠ 0) (ht : t ≠ 0)
     first
     | exact h.1
     | exact h
-    | exact False.elim (hs h.2)
-    | exact False.elim (ht h.2)
-    | exact False.elim (helim t ht (by linarith only [h.2]))
-    | exact False.elim (helim s hs (by linarith only [h.2]))
+    | exact (hs h.2).elim
+    | exact (ht h.2).elim
+    | exact (helim t ht (by linarith only [h.2])).elim
+    | exact (helim s hs (by linarith only [h.2])).elim
     | exfalso
       apply helim s hs
       have heq : s = t := by linarith only [h.1]
@@ -357,7 +307,7 @@ private noncomputable def signedRoot (r : ℝ) (b : Bool) : ℝ :=
 
 private theorem signedRoot_spec (r z : ℝ) (hr : 0 ≤ r) :
     z ^ 2 = r ↔ ∃ b, z = signedRoot r b := by
-  rw [← Real.sq_sqrt hr, square_eq_sq_iff]
+  rw [← Real.sq_sqrt hr, sq_eq_sq_iff_eq_or_eq_neg]
   simp [signedRoot, Bool.exists_bool, or_comm]
 
 private theorem signedRoot_inj {r : ℝ} (hr : 0 < r) : Function.Injective (signedRoot r) := by
@@ -377,16 +327,11 @@ private theorem axialHeight_spec (z : ℝ) :
     z = 0 ∨ z ^ 2 = 5 / 48 ↔ ∃ i, z = axialHeight i := by
   rw [signedRoot_spec _ _ (by norm_num)]
   constructor
-  · rintro (rfl | ⟨b, rfl⟩)
-    · exact ⟨0, rfl⟩
-    · cases b
-      · exact ⟨1, rfl⟩
-      · exact ⟨2, rfl⟩
+  · rintro (rfl | ⟨_ | _, rfl⟩)
+    exacts [⟨0, rfl⟩, ⟨1, rfl⟩, ⟨2, rfl⟩]
   · rintro ⟨i, rfl⟩
     fin_cases i
-    · exact Or.inl rfl
-    · exact Or.inr ⟨false, rfl⟩
-    · exact Or.inr ⟨true, rfl⟩
+    exacts [Or.inl rfl, Or.inr ⟨false, rfl⟩, Or.inr ⟨true, rfl⟩]
 
 private theorem axialHeight_inj : Function.Injective axialHeight := by
   intro i j h
@@ -428,14 +373,14 @@ private theorem criticalCoordinates_inj : Function.Injective criticalCoordinates
     rcases b with b | (⟨b, j⟩ | ⟨b, f, j⟩) <;>
     simp only [criticalCoordinates, Prod.mk.injEq] at h
   · exact congrArg Sum.inl (axialHeight_inj h.2)
-  · exact False.elim (angular_ne_origin (planarRadii_neg b).ne j h.1.symm)
-  · exact False.elim (angular_ne_origin (offRadius_pos b).ne' j h.1.symm)
-  · exact False.elim (angular_ne_origin (planarRadii_neg a).ne i h.1)
+  · exact (angular_ne_origin (planarRadii_neg b).ne j h.1.symm).elim
+  · exact (angular_ne_origin (offRadius_pos b).ne' j h.1.symm).elim
+  · exact (angular_ne_origin (planarRadii_neg a).ne i h.1).elim
   · obtain ⟨hab, hij⟩ := angular_inj (planarRadii_neg a).ne (planarRadii_neg b).ne h.1
     rw [planarRadii_inj hab, hij]
-  · exact False.elim (signedRoot_ne_zero (offHeightSq_pos _) f h.2.symm)
-  · exact False.elim (angular_ne_origin (offRadius_pos a).ne' i h.1)
-  · exact False.elim (signedRoot_ne_zero (offHeightSq_pos _) e h.2)
+  · exact (signedRoot_ne_zero (offHeightSq_pos _) f h.2.symm).elim
+  · exact (angular_ne_origin (offRadius_pos a).ne' i h.1).elim
+  · exact (signedRoot_ne_zero (offHeightSq_pos _) e h.2).elim
   · obtain ⟨hab, hij⟩ := angular_inj (offRadius_pos a).ne' (offRadius_pos b).ne' h.1
     obtain rfl := offRadius_inj hab
     obtain rfl := signedRoot_inj (offHeightSq_pos _) h.2
@@ -446,28 +391,23 @@ private theorem stationary_iff_coordinates (x y z : ℝ) :
     stationary x y z ↔ ∃ i, ((x, y), z) = criticalCoordinates i := by
   constructor
   · intro h
-    rcases radial_classification h with ⟨rfl, rfl, hz⟩ | ⟨s, _, hdir, hz⟩
+    rcases radial_classification h with ⟨rfl, rfl, hz⟩ | ⟨s, _, hdir, _, hz⟩
     · obtain ⟨i, hi⟩ := (axialHeight_spec z).mp hz
       exact ⟨Sum.inl i, by simp [criticalCoordinates, hi]⟩
     · obtain ⟨i, hi⟩ := (angular_spec s x y).mp hdir
-      rcases hz with ⟨rfl, hp⟩ | ⟨hz, hs | hs⟩
+      rcases hz with ⟨rfl, hp⟩ | ⟨hz, hs⟩
       · obtain ⟨b, rfl⟩ := (planarRadii_spec s).mp hp
         exact ⟨Sum.inr (Sum.inl (b, i)), by simp [criticalCoordinates, hi]⟩
-      · have he : s = offRadius false := hs
-        obtain ⟨b, hb⟩ := (signedRoot_spec (offHeightSq s) z (offHeightSq_pos s).le).mp hz
-        exact ⟨Sum.inr (Sum.inr (false, b, i)), by rw [criticalCoordinates, ← he, ← hi, ← hb]⟩
-      · have he : s = offRadius true := hs
-        obtain ⟨b, hb⟩ := (signedRoot_spec (offHeightSq s) z (offHeightSq_pos s).le).mp hz
-        exact ⟨Sum.inr (Sum.inr (true, b, i)), by rw [criticalCoordinates, ← he, ← hi, ← hb]⟩
+      · obtain ⟨c, rfl⟩ : ∃ c, s = offRadius c := hs.elim (⟨false, ·⟩) (⟨true, ·⟩)
+        obtain ⟨b, hb⟩ := (signedRoot_spec _ z (offHeightSq_pos _).le).mp hz
+        exact ⟨Sum.inr (Sum.inr (c, b, i)), by rw [criticalCoordinates, ← hi, ← hb]⟩
   · rintro ⟨i, hi⟩
     rcases i with i | (⟨b, i⟩ | ⟨b, e, i⟩) <;>
       simp only [criticalCoordinates, Prod.mk.injEq] at hi
     · rcases hi with ⟨⟨rfl, rfl⟩, hz⟩
-      rcases (axialHeight_spec z).mpr ⟨i, hz⟩ with rfl | hz
+      rcases (axialHeight_spec z).mpr ⟨i, hz⟩ with rfl | h
       · norm_num [stationary, radial]
-      · unfold stationary radial
-        rw [hz]
-        norm_num
+      · norm_num [stationary, radial, h]
     · apply stationary_of_direction ((angular_spec _ _ _).mpr ⟨i, hi.1⟩)
       exact Or.inl ⟨hi.2, (planarRadii_spec _).mpr ⟨b, rfl⟩⟩
     · apply stationary_of_direction ((angular_spec _ _ _).mpr ⟨i, hi.1⟩)
@@ -478,14 +418,8 @@ private noncomputable def criticalPoint (i : CriticalIndex) : E :=
   let p := criticalCoordinates i
   WithLp.toLp 2 ![p.1.1, p.1.2, p.2]
 
-private theorem criticalPoint_inj : Function.Injective criticalPoint := by
-  intro i j h
-  apply criticalCoordinates_inj
-  apply Prod.ext
-  · apply Prod.ext
-    · exact congrArg (fun p : E => p.ofLp 0) h
-    · exact congrArg (fun p : E => p.ofLp 1) h
-  · exact congrArg (fun p : E => p.ofLp 2) h
+private theorem criticalPoint_inj : Function.Injective criticalPoint := fun _ _ h =>
+  criticalCoordinates_inj (congrArg (fun p : E => ((p.ofLp 0, p.ofLp 1), p.ofLp 2)) h :)
 
 private theorem criticalPoint_range :
     {p : E | ∇ phiZero p = 0} = Set.range criticalPoint := by
@@ -495,43 +429,22 @@ private theorem criticalPoint_range :
   rw [stationary_iff_coordinates]
   constructor
   · rintro ⟨i, hi⟩
-    refine ⟨i, ?_⟩
-    apply WithLp.ofLp_injective
-    funext j
-    rcases Prod.mk.inj hi with ⟨hxy, hz⟩
-    rcases Prod.mk.inj hxy with ⟨hx, hy⟩
-    fin_cases j
-    · exact hx.symm
-    · exact hy.symm
-    · exact hz.symm
+    refine ⟨i, WithLp.ofLp_injective 2 (funext fun j => ?_)⟩
+    fin_cases j <;> simp [criticalPoint, ← hi]
   · rintro ⟨i, rfl⟩
     exact ⟨i, by cases h : criticalCoordinates i with | mk xy z => cases xy; simp [criticalPoint, h]⟩
 
 private theorem nondegenerate_at_critical (p : E) (hp : ∇ phiZero p = 0) :
     HasNondegenerateHessianAt phiZero p := by
   have hstat : stationary (p.ofLp 0) (p.ofLp 1) (p.ofLp 2) := (critical_iff p).mp hp
-  have hdet : (hessianMatrix p).det ≠ 0 := by
-    have hval : (hessianMatrix p).det = hessianDet (p.ofLp 0) (p.ofLp 1) (p.ofLp 2) := by
-      simp only [hessianMatrix, Matrix.det_fin_three, Matrix.cons_val_zero,
-        Matrix.cons_val_one, Matrix.cons_val_two, Matrix.of_apply, Matrix.head_cons, Matrix.tail_cons, hessianDet, radial]
-      ring
-    exact hval.symm ▸ hessianDet_ne_zero hstat
+  have hdet : (hessianMatrix p).det ≠ 0 := hessianDet_ne_zero hstat
   have hmul := Matrix.mulVec_injective_iff_isUnit.mpr
     ((hessianMatrix p).isUnit_iff_isUnit_det.mpr (isUnit_iff_ne_zero.mpr hdet))
   intro v hv
-  let u := hessianMatrix p *ᵥ v.ofLp
-  have hu : u ≠ 0 := by
-    intro h
-    apply hv
-    apply WithLp.ofLp_injective
-    apply hmul
-    simpa [u] using h
-  refine ⟨WithLp.toLp 2 u, ?_⟩
-  intro h
-  have hh := second_derivative p v (WithLp.toLp 2 u)
+  refine ⟨WithLp.toLp 2 (hessianMatrix p *ᵥ v.ofLp), fun h => hv (WithLp.ofLp_injective 2 (hmul ?_))⟩
+  have hh := second_derivative p v (WithLp.toLp 2 (hessianMatrix p *ᵥ v.ofLp))
   rw [h, mul_zero] at hh
-  apply hu
-  exact dotProduct_self_eq_zero.mp hh.symm
+  simpa using dotProduct_self_eq_zero.mp hh.symm
 
 end MaxwellScratch
 
